@@ -108,9 +108,13 @@
                 <key>Say the name:</key>
                 <input type="checkbox" name="ttsName"/>
             </label>
-            <label>
-                <key>Voice:</key>
+            <label title="Used for men, and for riders whose gender is not known">
+                <key>Voice (men):</key>
                 <select name="ttsVoice"><!-- filled by JS --></select>
+            </label>
+            <label title="Used for women">
+                <key>Voice (women):</key>
+                <select name="ttsVoiceFemale"><!-- filled by JS --></select>
             </label>
             <label>
                 <key>Speed:</key>
@@ -122,8 +126,10 @@
                 <input type="range" name="ttsVolume" min="0" max="100" step="5"/>
                 <input type="number" name="ttsVolume" min="0" max="100" step="5"/>%
             </label>
-            <div class="row"><button id="try-tts">Try the voice</button></div>
-            <div class="hint">Your team is recognised from the tag in your Zwift name. Your own messages and the
+            <div class="row"><button id="try-tts">Try the voices</button></div>
+            <div class="hint">Each message is read with the voice for the rider's gender, as set in their Zwift
+                profile. With "automatic" the widget picks a male or female voice of your language by its name.
+                Your team is recognised from the tag in your Zwift name. Your own messages and the
                 ones already on screen when the window opens are not read. Direct messages never reach Sauce
                 (it reads the chat with its own Fan View account), so they are not read either. The speaker button in the chat title bar
                 mutes it on the fly.</div>

@@ -1,5 +1,5 @@
 /**
- * DEGRE Chat Translate v1.0
+ * DEGRE Chat Translate v1.1
  * Zwift chat with every message translated into your language.
  *
  * Written from scratch on the public Sauce4Zwift mod API (the same calls the
@@ -49,7 +49,8 @@ common.settingsStore.setDefault({
                                // (no direct messages: Sauce reads the chat with its own
                                //  Fan View account, DMs to the rider never reach it)
     ttsName: true,             // say who wrote it ("Marco: ...")
-    ttsVoice: '',              // '' = first voice of the target language
+    ttsVoice: '',              // voice for men and riders of unknown gender ('' = automatic)
+    ttsVoiceFemale: '',        // voice for women ('' = automatic)
     ttsRate: 1.1,
     ttsVolume: 100,
 });
@@ -343,30 +344,60 @@ export async function testGeminiKey(key) {
 
 const TTS_MAX_QUEUE = 3;        // a burst of messages: the oldest unread are dropped
 const TTS_MAX_CHARS = 220;
-const ttsState = {muted: false, selfId: null, selfTeam: null, queue: [], speaking: false};
+const ttsState = {muted: false, selfId: null, selfTeam: null, queue: [], speaking: false, current: null};
 
-function ttsVoice() {
+// Voice by the rider's gender (Luca 10/11): the Zwift profile Sauce reads has
+// gender 'male' / 'female'. The speech API does not say a voice's gender, so
+// "automatic" goes by the voice name (Windows: Elsa / Cosimo for Italian...)
+const FEMALE_VOICES = /\b(elsa|lucia|zira|hazel|susan|eva|linda|catherine|heera|hedda|katja|hortense|julie|helena|laura|sabina|paulina|maria|irina|haruka|ayumi|huihui|yaoyao|heami|zuzana|vlasta|paulina|hanna|helle|frida|karen|samantha|victoria|alice|amelie|anna|ioana|sara|nora|zosia|monica|paulina|female|woman)\b/i;
+const MALE_VOICES = /\b(cosimo|david|mark|george|james|richard|ravi|stefan|paul|pablo|raul|ivan|ichiro|kangkang|daniel|andika|claude|bart|filip|jakub|adam|pavel|jon|male|man|luca|diego|thomas|alex|fred|jorge|juan|yuri|reed)\b/i;
+const genderCache = new Map();      // athleteId -> 'male' | 'female' | null
+
+async function riderGender(id) {
+    if (id == null) {
+        return null;
+    }
+    if (genderCache.has(id)) {
+        return genderCache.get(id);
+    }
+    let g = null;
+    try {
+        const a = await common.rpc.getAthlete(id);
+        g = a?.gender === 'female' ? 'female' : a?.gender === 'male' ? 'male' : null;
+    } catch {
+        // unknown: default voice
+    }
+    genderCache.set(id, g);
+    return g;
+}
+
+function ttsVoice(gender) {
     if (!('speechSynthesis' in window)) {
         return null;
     }
     const vs = speechSynthesis.getVoices();
     const s = common.settingsStore.get();
-    const byName = vs.find(v => v.name === s.ttsVoice);
+    const female = gender === 'female';
+    const chosen = female ? s.ttsVoiceFemale : s.ttsVoice;
+    const byName = chosen && vs.find(v => v.name === chosen);
     if (byName) {
         return byName;
     }
     const tl = targetLang().toLowerCase().split('-')[0];
-    return vs.find(v => v.lang?.toLowerCase().startsWith(tl)) || null;
+    const inLang = vs.filter(v => v.lang?.toLowerCase().startsWith(tl));
+    const want = female ? FEMALE_VOICES : MALE_VOICES;
+    return inLang.find(v => want.test(v.name)) || inLang[0] || null;
 }
 
 function ttsNext() {
     if (ttsState.speaking || !ttsState.queue.length) {
         return;
     }
-    const text = ttsState.queue.shift();
+    const item = ttsState.queue.shift();
+    const {text, gender} = typeof item === 'string' ? {text: item, gender: null} : item;
     const s = common.settingsStore.get();
     const u = new SpeechSynthesisUtterance(text);
-    const v = ttsVoice();
+    const v = ttsVoice(gender);
     if (v) {
         u.voice = v;
         u.lang = v.lang;
@@ -376,10 +407,26 @@ function ttsNext() {
     u.rate = Number(s.ttsRate) || 1;
     u.volume = Math.min(1, Math.max(0, (Number(s.ttsVolume) || 100) / 100));
     ttsState.speaking = true;
+    // Chromium sometimes never fires 'end' (utterance garbage collected,
+    // audio device changed...): 'speaking' stayed true and the voice went
+    // silent for good until the window was reopened (Luca 10/11, second
+    // race in a row). Keep a reference and give up after a generous time.
+    ttsState.current = u;
+    let finished = false;
     const done = () => {
+        if (finished) {
+            return;
+        }
+        finished = true;
+        clearTimeout(watchdog);
+        ttsState.current = null;
         ttsState.speaking = false;
         ttsNext();
     };
+    const watchdog = setTimeout(() => {
+        speechSynthesis.cancel();
+        done();
+    }, 4000 + text.length * 150 / (u.rate || 1));
     u.onend = done;
     u.onerror = done;
     speechSynthesis.speak(u);
@@ -390,7 +437,7 @@ function teamKey(t) {
 }
 
 /** Decide whether a message is read aloud, and queue it. */
-function maybeSpeak(chat, text) {
+async function maybeSpeak(chat, text) {
     const s = common.settingsStore.get();
     const mode = s.ttsMode || 'off';
     if (mode === 'off' || ttsState.muted || !('speechSynthesis' in window) || chat.muted || !text) {
@@ -411,7 +458,8 @@ function maybeSpeak(chat, text) {
     if (s.ttsName !== false && chat.firstName) {
         line = `${chat.firstName}: ${line}`;
     }
-    ttsState.queue.push(line);
+    const gender = await riderGender(chat.from);
+    ttsState.queue.push({text: line, gender});
     while (ttsState.queue.length > TTS_MAX_QUEUE) {
         ttsState.queue.shift();
     }
@@ -749,15 +797,19 @@ export async function settingsMain() {
         opt.textContent = code === 'auto' ? `${label} (${navigator.language || 'en'})` : label;
         sel.appendChild(opt);
     }
-    const vsel = document.querySelector('select[name="ttsVoice"]');
     const fillVoices = () => {
-        if (!vsel || !('speechSynthesis' in window)) {
+        if (!('speechSynthesis' in window)) {
             return;
         }
-        const cur = common.settingsStore.get('ttsVoice') || '';
-        vsel.innerHTML = '<option value="">automatic (target language)</option>' +
-            speechSynthesis.getVoices().map(v => `<option value="${escapeHtml(v.name)}">${escapeHtml(v.name)} (${escapeHtml(v.lang)})</option>`).join('');
-        vsel.value = cur;
+        const opts = speechSynthesis.getVoices().map(v =>
+            `<option value="${escapeHtml(v.name)}">${escapeHtml(v.name)} (${escapeHtml(v.lang)})</option>`).join('');
+        for (const name of ['ttsVoice', 'ttsVoiceFemale']) {
+            const vsel = document.querySelector(`select[name="${name}"]`);
+            if (vsel) {
+                vsel.innerHTML = '<option value="">automatic (target language)</option>' + opts;
+                vsel.value = common.settingsStore.get(name) || '';
+            }
+        }
     };
     fillVoices();
     if ('speechSynthesis' in window) {
@@ -772,7 +824,11 @@ export async function settingsMain() {
             tl.startsWith('de') ? 'Marco: wartet oben auf mich, ich komme.' :
             tl.startsWith('fr') ? 'Marco: attendez-moi en haut, j\'arrive.' :
             tl.startsWith('es') ? 'Marco: esperadme arriba, ya llego.' : 'Marco: wait for me at the top, coming.';
-        ttsState.queue = [sample];
+        const sampleF = tl.startsWith('it') ? 'Giulia: ok, rallento un attimo.' :
+            tl.startsWith('de') ? 'Giulia: ok, ich warte kurz.' :
+            tl.startsWith('fr') ? 'Giulia: ok, je ralentis un peu.' :
+            tl.startsWith('es') ? 'Giulia: vale, freno un poco.' : 'Giulia: ok, easing off a bit.';
+        ttsState.queue = [{text: sample, gender: 'male'}, {text: sampleF, gender: 'female'}];
         ttsState.speaking = false;
         speechSynthesis.cancel();
         ttsNext();

@@ -1,4 +1,4 @@
-/* DEGRE Radio v1.4 - CSS
+/* DEGRE Radio v1.5 - CSS
    radio.html: compact "now playing" bar (the whole overlay window).
    radio-panel.html: stations, votes, requests in a separate child window. */
 
@@ -34,47 +34,75 @@ html, body {
 .radio.hidden-by-setting { opacity: 0.02; }
 #content:hover .radio.hidden-by-setting { opacity: 1; }
 
-/* === BAR (v1.4) ===
+/* === BAR + CARDS (v1.5) ===
    Fills the overlay window, whatever its shape. radio.mjs sets
    data-layout on .radio from the window proportions:
-     wide  (w/h >= 2.4)  cover | station ▾ · ON AIR · 🎧 | button
-                         title · artist across the whole width
-     side  (1.3 - 2.4)   cover (button on its corner) | station / title / artist
-     stack (< 1.3)       cover on top (button on its corner), lines below
+     wide   (w/h >= 2.4)  cover | station ▾ · ON AIR · 🎧 | button
+                          title · artist (three lines below w/h 3.4)
+     side   (1.6 - 2.4)   card: cover | brand / status / Ch: / title / artist
+     square (0.6 - 1.6)   card: cover | brand / status / Ch:, title + artist below
+     tall   (< 0.6)       card: cover on top, lines below, button at the end
    The cover sits in a size container and is always a square that fits it.
-   Text is sized by fitText() in radio.mjs. Button: click = on/off, wheel =
-   volume (ring = level); on hover the slider takes the place of the top line. */
+   Bar text is sized by fitText() in radio.mjs; the cards use fixed sizes
+   (title on two lines at most, then "…"). Button: click = on/off, wheel =
+   volume (ring = level); on hover the slider takes the place of the status. */
 .radio { height: 100%; }
 .bar {
     display: grid;
     gap: 2vmin 3vmin;
     padding: 4.5vmin 5vmin;
-    background: rgba(18, 18, 30, 0.82);
+    background: rgba(18, 18, 30, var(--bg-alpha, 1));
     border-radius: 9vmin;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, calc(0.35 * var(--bg-alpha, 1)));
     height: 100%;
     box-sizing: border-box;
 }
+/* v1.5 (Luca, 22/10): the cover takes the whole height of the bar, the two
+   text lines sit between cover and button, smaller and with more air */
 .radio[data-layout="wide"] .bar {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
-    grid-template-areas: "cover top power" "now now now";
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "cover top power" "cover now power";
+    padding: 7vmin 8vmin 7vmin 7vmin;
+    gap: 0 12vmin;
+    border-radius: 14vmin;
 }
-.radio[data-layout="side"] .bar {
-    grid-template-columns: minmax(0, auto) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) minmax(0, 2fr);
-    grid-template-areas: "cover top" "cover now";
+.radio[data-layout="wide"] .bar .top { align-items: flex-end; padding-bottom: 2vmin; }
+.radio[data-layout="wide"] .bar .now { align-items: flex-start; padding-top: 2vmin; }
+/* not too long a bar: station / title / artist on three lines */
+.radio[data-layout="wide"][data-lines="3"] .bar { grid-template-rows: minmax(0, 1fr) minmax(0, 2fr); }
+.radio[data-layout="wide"][data-lines="3"] .bar .top { padding-bottom: 1vmin; }
+.radio[data-layout="wide"][data-lines="3"] .bar .now { flex-direction: column; justify-content: flex-start; padding-top: 1vmin; line-height: 1.15; }
+/* long bar: ON AIR · 🎧 · Ch: station ▾ / title / artist (Luca 10/11) */
+.radio[data-layout="wide"][data-lines="long"] .bar { grid-template-rows: minmax(0, 1fr) minmax(0, 2fr); }
+.radio[data-layout="wide"][data-lines="long"] .bar .top { align-items: center; padding-bottom: 0; }
+.radio[data-layout="wide"][data-lines="long"] .bar .now { flex-direction: column; justify-content: center; align-items: flex-start; padding-top: 0; line-height: 1.15; }
+.radio[data-layout="wide"] .bar .top > .ch {
+    flex: 0 0 auto;
+    margin: 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
 }
-.radio[data-layout="stack"] .bar {
-    grid-template-columns: minmax(0, 1fr);
-    /* Cover + lines packed and centred: in a tall window the text is limited
-       by the width anyway, extra height would only be empty rows */
-    grid-template-rows: auto auto auto;
-    grid-template-areas: "cover" "top" "now";
-    align-content: center;
+.radio[data-layout="wide"] .bar .ch .station-btn { font-size: 1.12em; }
+.radio[data-layout="wide"] .bar .ch .chlabel { margin-right: 0.3em; }
+.radio[data-layout="wide"][data-lines="long"] .bar .now .title,
+.radio[data-layout="wide"][data-lines="long"] .bar .now .artist {
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    margin-left: 0;
 }
-.radio[data-layout="stack"] .bar .top { height: min(13vw, 12vh); }
-.radio[data-layout="stack"] .bar .now { height: min(30vw, 26vh); }
+.radio[data-layout="wide"][data-lines="long"] .bar .now .artist::before { content: none !important; }
+.radio[data-layout="wide"][data-lines="long"] .bar .now .nextreq { display: none; }
+.radio[data-layout="wide"] .bar .top .brand { font-size: 1em; flex: 0 0 auto; }
+.radio[data-layout="wide"] .bar .coverbox { margin-left: -2vmin; }
+.radio[data-layout="wide"] .bar .cover { border-radius: 10%; }
+.radio[data-layout="wide"] .station-btn { font-weight: 600; color: rgba(255, 255, 255, 0.85); }
+.radio[data-layout="wide"] .bar .now .title { font-weight: 600; }
 
 .bar .coverbox {
     grid-area: cover;
@@ -84,10 +112,7 @@ html, body {
     min-height: 0;
     height: 100%;
 }
-.radio[data-layout="wide"] .bar .coverbox,
-.radio[data-layout="side"] .bar .coverbox { aspect-ratio: 1 / 1; }
-.radio[data-layout="side"] .bar .coverbox { max-width: 48vw; }
-.radio[data-layout="stack"] .bar .coverbox { width: 100%; height: auto; aspect-ratio: 1 / 1; max-height: 52vh; }
+.radio[data-layout="wide"] .bar .coverbox { aspect-ratio: 1 / 1; }
 .bar .cover {
     --s: min(100cqw, 100cqh);
     position: absolute;
@@ -112,10 +137,6 @@ html, body {
 }
 .bar .top { grid-area: top; gap: 0.45em; }
 .bar .now { grid-area: now; }
-.radio[data-layout="side"] .bar .now,
-.radio[data-layout="stack"] .bar .now { flex-direction: column; align-items: flex-start; justify-content: center; }
-.radio[data-layout="stack"] .bar .top { justify-content: center; }
-.radio[data-layout="stack"] .bar .now { align-items: center; }
 .bar .top > *, .bar .now > * { flex: 0 0 auto; max-width: none; }
 
 .station-btn {
@@ -145,24 +166,15 @@ html, body {
 
 .bar .now .title { font-weight: 700; }
 .bar .now .artist { color: rgba(255, 255, 255, 0.7); }
-.radio[data-layout="wide"] .bar .now .artist { margin-left: 0.3em; }
-.radio[data-layout="wide"] .bar .now .artist:not(:empty)::before { content: '· '; }
+.radio[data-layout="wide"]:not([data-lines]) .bar .now .artist { margin-left: 0.3em; }
+.radio[data-layout="wide"]:not([data-lines]) .bar .now .artist:not(:empty)::before { content: '· '; }
 .bar .now .nextreq { color: var(--accent); font-size: 0.85em; }
-.radio[data-layout="wide"] .bar .now .nextreq { margin-left: 0.6em; }
+.radio[data-layout="wide"]:not([data-lines="3"]) .bar .now .nextreq { margin-left: 0.6em; }
 .bar .now .nextreq:empty { display: none; }
 
-/* Power button: own column in "wide", a badge on the cover's corner otherwise */
+/* Power button: own column in "wide", bottom right corner in the cards */
 .bar .power { display: flex; align-items: center; }
-.radio[data-layout="wide"] .bar .power { grid-area: power; height: 100%; }
-.coverbox .power {
-    --s: min(100cqw, 100cqh);
-    position: absolute;
-    width: calc(var(--s) * 0.4);
-    height: calc(var(--s) * 0.4);
-    right: calc((100cqw - var(--s)) / 2 - var(--s) * 0.04);
-    bottom: calc((100cqh - var(--s)) / 2 - var(--s) * 0.04);
-    z-index: 2;
-}
+.radio[data-layout="wide"] .bar .power { grid-area: power; height: 100%; padding: 6vmin 0; box-sizing: border-box; }
 .pbtn {
     position: relative;
     height: 100%;
@@ -193,20 +205,45 @@ html, body {
 .radio.tuning .pbtn::before { animation: tuning 0.9s ease-in-out infinite; }
 @keyframes tuning { 50% { background: rgba(255, 140, 66, 0.55); } }
 
-/* Volume: same cell as the top line, shown instead of it */
+/* Volume (Luca 10/11): pill that opens from the speaker button, sideways
+   (data-vol="h") or upwards (data-vol="v"); the button stays on top of it */
+.bar .power { position: relative; }
+.bar .power .pbtn { position: relative; z-index: 2; }
 .bar .volbox {
-    grid-area: top;
+    position: absolute;
+    z-index: 1;
     display: none;
     align-items: center;
-    gap: 0.6em;
-    min-width: 0;
-    height: 100%;
+    gap: 0.5em;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: #2b2b42;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+    font-size: max(10px, 4.5vmin);
 }
-.bar .volbox .volslider { flex: 1; min-width: 0; accent-color: var(--accent); margin: 0; }
-.bar .volbox .volpct { flex: 0 0 auto; font-weight: 800; font-size: max(9px, 6vmin); color: #fff; }
 .radio.vol-open .bar .volbox, .radio.show-vol .bar .volbox { display: flex; }
-.radio.vol-open .bar .top, .radio.show-vol .bar .top { display: none; }
-.radio.show-vol:not(.vol-open) .bar .volbox .volslider { display: none; }
+.bar .volbox .volslider { flex: 1; min-width: 0; min-height: 0; accent-color: var(--accent); margin: 0; cursor: pointer; }
+.bar .volbox .volpct { flex: 0 0 auto; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+/* sideways: from the button centre to the left */
+.radio[data-vol="h"] .bar .volbox {
+    right: 50%;
+    top: 50%;
+    transform: translateY(-50%);
+    width: min(65vw, 320px);
+    height: max(24px, 40%);
+    padding: 0 calc(50% + 0.6em) 0 0.9em;
+}
+/* upwards: from the button centre to the top */
+.radio[data-vol="v"] .bar .volbox {
+    bottom: 50%;
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: column;
+    width: max(28px, 46%);
+    height: min(60vh, 260px);
+    padding: 0.8em 0 calc(50% + 0.6em);
+}
+.radio[data-vol="v"] .bar .volbox .volslider { writing-mode: vertical-lr; direction: rtl; width: 100%; }
 
 /* Round icon buttons: used by the panel window */
 .ibtn {
@@ -336,3 +373,161 @@ body.radio-panel-page #content {
     color: var(--accent);
     min-height: 1.2em;
 }
+
+/* === CARDS (v1.5, Luca's sketch 10/11): side ~16:9, square, tall ===
+   Sizes per layout: --brand, --small (status), --chs ("Ch:"), --chb
+   (station), --text (title and artist, same size), --g (spacing unit) */
+.radio[data-layout="side"] {
+    --brand: 7vmin; --small: 4vmin; --chs: 5vmin; --chb: 6vmin; --text: 7.6vmin; --g: 1vmin;
+    --pad: 7vmin; --btn: 22vmin;
+}
+.radio[data-layout="square"] {
+    --brand: 5vmin; --small: 3.6vmin; --chs: 4.6vmin; --chb: 5.4vmin; --text: 8vmin; --g: 0.8vmin;
+    --pad: 6vmin; --btn: 20vmin;
+}
+/* narrow portrait (~2:3, Luca 10/11): cover and button side by side on
+   top, every line below at full width; sizes from the width */
+.radio[data-layout="square"][data-portrait] {
+    --brand: 8.4vw; --small: 6vw; --chs: 7.4vw; --chb: 8.8vw; --text: 10.6vw; --g: 1.3vw;
+    --pad: 7vw; --btn: 34vw;
+}
+.radio[data-layout="tall"] {
+    --brand: 9vw; --small: 5.5vw; --chs: 7vw; --chb: 8vw; --text: 9.5vw; --g: 0.9vw;
+    --pad: 6vw; --btn: 26vw;
+}
+.radio:not([data-layout="wide"]) .bar {
+    position: relative;
+    padding: var(--pad);
+    border-radius: 5vmin;
+}
+.radio[data-layout="side"] .bar {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "cover info";
+    gap: 6vmin;
+}
+.radio[data-layout="square"] .bar {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "cover info" "now now";
+    gap: 5vmin;
+}
+.radio[data-layout="tall"] .bar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "cover" "info";
+    gap: 5vw;
+    align-content: start;
+}
+.radio[data-layout="side"] .bar .coverbox { aspect-ratio: 1 / 1; }
+.radio[data-layout="square"] .bar .coverbox { width: 38vmin; height: auto; aspect-ratio: 1 / 1; }
+.radio[data-layout="square"][data-portrait] .bar {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "cover power" "info info";
+    gap: 5vw;
+}
+.radio[data-layout="square"][data-portrait] .bar .coverbox { width: 50vw; }
+.radio[data-layout="square"][data-portrait] .bar .info { justify-content: center; }
+.radio[data-layout="square"][data-portrait] .bar .now .artist { padding-right: 0; }
+.radio[data-layout="square"][data-portrait] .bar .power {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    grid-area: power;
+    justify-self: center;
+    align-self: center;
+}
+/* the button is on top here: the slider opens downwards */
+.radio[data-layout="square"][data-portrait] .bar .volbox {
+    bottom: auto;
+    top: 50%;
+    padding: calc(50% + 0.6em) 0 0.8em;
+    flex-direction: column-reverse;
+}
+.radio[data-layout="tall"] .bar .coverbox { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+.radio:not([data-layout="wide"]) .bar .cover { border-radius: 6%; }
+
+.bar .info {
+    grid-area: info;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+.radio[data-layout="square"] .bar .info { justify-content: center; }
+.bar .brand {
+    color: var(--accent);
+    font-size: var(--brand);
+    font-weight: 600;
+    line-height: 1.2;
+    text-decoration: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+.bar .brand:hover { text-decoration: underline; }
+.bar .stat {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--g) * 3);
+    margin-top: calc(var(--g) * 2.5);
+    white-space: nowrap;
+}
+.bar .stat .live { font-size: var(--small); }
+.bar .stat .listeners { font-size: calc(var(--small) * 1.15); }
+.bar .ch {
+    margin-top: calc(var(--g) * 4);
+    font-size: var(--chs);
+    color: rgba(255, 255, 255, 0.55);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.bar .ch .station-btn { font-size: var(--chb); font-weight: 600; }
+.radio:not([data-layout="wide"]) .bar .now {
+    display: block;
+    height: auto;
+    margin-top: calc(var(--g) * 5);
+    font-size: var(--text);
+    line-height: 1.18;
+    white-space: normal;
+}
+.radio[data-layout="square"] .bar .now { grid-area: now; margin-top: 0; }
+.radio:not([data-layout="wide"]) .bar .now .title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    padding-bottom: 0.08em;
+}
+.radio:not([data-layout="wide"]) .bar .now .artist,
+.radio:not([data-layout="wide"]) .bar .now .nextreq {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* keep the last lines clear of the corner button */
+.radio[data-layout="side"] .bar .now .nextreq,
+.radio[data-layout="square"] .bar .now .artist,
+.radio[data-layout="square"] .bar .now .nextreq { padding-right: calc(var(--btn) + 2vmin); }
+.radio[data-layout="side"] .bar .power,
+.radio[data-layout="square"] .bar .power {
+    position: absolute;
+    right: var(--pad);
+    bottom: var(--pad);
+    width: var(--btn);
+    height: var(--btn);
+}
+.radio[data-layout="tall"] .bar .power {
+    align-self: center;
+    width: var(--btn);
+    height: var(--btn);
+    margin-top: 5vw;
+    flex: 0 0 auto;
+}
+.radio:not([data-layout="wide"]) .pbtn { width: 100%; }

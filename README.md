@@ -3,7 +3,7 @@
 Professional widget collection for competitive Zwift racing and streaming.
 
 **Author:** Luca De Gregorio  
-**Version:** 3.7.0  
+**Version:** 3.7.1  
 **License:** MIT
 
 ---
@@ -37,7 +37,7 @@ Final kilometers countdown with bell, sprint loop, and checkered flag.
 - Distance countdown display (meters)
 - Bell sound at configurable distance (default 1km)
 - Sprint audio loop in final meters
-- Checkered flag 🏁 and applause at finish
+- Checkered flag 🏁 and applause at finish, reset automatically for the next race
 - Auto-detection of sprint efforts
 - Customizable visibility distance
 
@@ -55,8 +55,8 @@ Music player with NowPlay integration for streaming.
 ### 📻 Radio
 NowPlay web radio inside Sauce, in sync with everyone listening on the website and on Discord.
 
-- "Now playing" bar that fits any window shape (wide, square, tall): the text always fills the space
-- One button: click to switch the radio on/off, mouse wheel for the volume
+- Fits any window shape: long bar, 16:9 card, square, tall; cover, station, title and artist always readable
+- One button: click to switch the radio on/off; hover it for the volume slider, or use the mouse wheel anywhere on the widget
 - Tap the station name to change station; cover and title stay updated even when the radio is off
 - Stations (Zwift Time, All Songs, Luca's Favorite, Abyss Bloom, Pop)
 - Thumbs up/down on the track on air
@@ -69,7 +69,7 @@ The Zwift chat, translated into your language.
 
 - Every message translated as it arrives; messages already in your language are left untouched
 - Free Google translator, no setup; or your own Gemini key for a better grasp of Zwift slang
-- Optional read-aloud of the translated messages (your team only, or everyone)
+- Optional read-aloud of the translated messages (your team only, or everyone), with a male or female voice by the rider's gender
 - Adjustable text size, follows the newest message automatically
 - Read only: Sauce follows the race in Fan View, so it cannot send messages or see private ones
 

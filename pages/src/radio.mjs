@@ -1,5 +1,5 @@
 /**
- * DEGRE Radio v1.4
+ * DEGRE Radio v1.5
  * Native Sauce4Zwift widget for the NowPlay web radio: synced stream (same
  * clock as www.lucadegre.it/nowplay/radio and the Discord bot), stations,
  * thumbs, listener requests. No iframe: it talks to the radio API directly.
@@ -27,6 +27,7 @@ import * as common from '/pages/src/common.mjs';
 
 const BASE = 'https://www.lucadegre.it';
 const RADIO_API = `${BASE}/nowplay/radio/api.php`;
+const RADIO_SITE = 'https://radio.lucadegre.it';
 const LID_KEY = 'degre-radio-lid';
 const SOURCE = 'sauce';
 
@@ -58,8 +59,11 @@ if (!/^[a-f0-9]{16,64}$/.test(listenerId)) {
 // SHARED HELPERS (bar + panel)
 // =====================================================
 
-function channelParam() {
-    const ch = common.settingsStore.get('channel');
+function currentChannel() {
+    return common.settingsStore.get('channel') || '';
+}
+
+function channelParam(ch = currentChannel()) {
     return ch ? `&channel=${encodeURIComponent(ch)}` : '';
 }
 
@@ -97,9 +101,9 @@ function button(cls, name, title) {
     return b;
 }
 
-async function apiNow(withHeartbeat) {
+async function apiNow(withHeartbeat, ch) {
     const lid = withHeartbeat ? `&lid=${listenerId}&src=${SOURCE}` : '';
-    const res = await fetch(`${RADIO_API}?action=now${channelParam()}${lid}&_t=${Date.now()}`);
+    const res = await fetch(`${RADIO_API}?action=now${channelParam(ch)}${lid}&_t=${Date.now()}`);
     const data = await res.json();
     if (!data.success) {
         throw new Error(data.error || 'API error');
@@ -153,6 +157,7 @@ const state = {
     swappedFrom: null,      // { id, at }
     isOverride: false,
     channels: [],
+    tunedChannel: '',       // station the audio and the bar belong to
     pollTimer: null,
     isInRace: false,
     currentSpeed: 0,
@@ -162,6 +167,7 @@ const state = {
 
 const el = {};
 let audio;
+let playSeq = 0;            // a newer play()/stop() cancels an older play()
 
 async function registerPlay(trackId) {
     try {
@@ -218,15 +224,39 @@ async function loadAndPlay(track, offsetMs) {
     }
 }
 
+/**
+ * Station changed (panel, settings or a missed 'changed' event): drop the
+ * old station's track and tune in again. v1.5: Luca (22/10) changed station
+ * from the panel, the bar showed the new name and kept playing the old one.
+ */
+function retune() {
+    state.tunedChannel = currentChannel();
+    state.currentTrack = null;
+    state.nextTrack = null;
+    state.swappedFrom = null;
+    clearPreload();
+    if (state.wantPlaying) play(); else syncPlayer(true);
+}
+
 /** Poll: detect track changes (schedule, override, requests) and resync. */
 async function syncPlayer(refreshMeta = false) {
+    // Safety net: every poll checks the chosen station against the tuned one
+    if (state.tunedChannel !== currentChannel()) {
+        retune();
+        return;
+    }
+    const ch = state.tunedChannel;
     let data;
     try {
-        data = await apiNow(state.isPlaying);
+        data = await apiNow(state.isPlaying, ch);
     } catch (e) {
         console.error('[Radio] sync failed:', e);
         el.live.textContent = 'OFFLINE';
         el.live.title = 'Radio unreachable';
+        return;
+    }
+    // Answer for a station that is no longer the chosen one: ignore it
+    if (ch !== state.tunedChannel || ch !== currentChannel()) {
         return;
     }
     state.isOverride = !!data.is_override;
@@ -302,11 +332,16 @@ async function onEnded() {
 }
 
 async function play() {
+    const seq = ++playSeq;
     state.wantPlaying = true;
+    state.tunedChannel = currentChannel();
+    const ch = state.tunedChannel;
+    const stale = () => seq !== playSeq || ch !== currentChannel();
     updatePlayButton();
     updateStationLabel();
     try {
-        const data = await apiNow(false);
+        const data = await apiNow(false, ch);
+        if (stale()) return;
         state.isOverride = !!data.is_override;
         state.nextTrack = data.next_track || null;
         updateListeners(data.listeners);
@@ -316,17 +351,23 @@ async function play() {
             state.currentTrack = data.track;
             state.playRegistered = false;
             updateTrackInfo(data.track);
-            audio.src = absUrl(data.track.audio_url);
-            await waitCanPlay(audio);
-        } else if (!audio.src) {
-            audio.src = absUrl(data.track.audio_url);
+        }
+        // Compare with the file really loaded in the player, not with the
+        // track on screen: with the radio off the poll keeps the screen up to
+        // date but leaves the old file in the player (Luca 09/11: after a
+        // pause it restarted the song of when he had pressed stop)
+        const url = absUrl(data.track.audio_url);
+        if (audio.src !== new URL(url, location.href).href) {
+            audio.src = url;
             await waitCanPlay(audio);
         }
+        if (stale()) return;
         // A radio: always resync to the live position when (re)starting
         audio.currentTime = data.offset_ms / 1000;
         await audio.play();
         startPolling();
     } catch (e) {
+        if (stale()) return;
         console.error('[Radio] play failed:', e);
         state.wantPlaying = false;
         updatePlayButton();
@@ -335,6 +376,7 @@ async function play() {
 }
 
 function stop() {
+    playSeq++;
     state.wantPlaying = false;
     audio.pause();
     stopPolling();
@@ -406,20 +448,36 @@ function buildBar() {
     el.top.appendChild(el.live);
     el.top.appendChild(el.listeners);
 
+    // Cards (16:9, square, tall; Luca's sketch 10/11): one column of lines
+    // next to / under the cover. applyLayout() moves the shared elements
+    // (station, live, listeners, title...) between the bar and the card.
+    el.info = document.createElement('div');
+    el.info.className = 'info';
+    el.brand = document.createElement('a');
+    el.brand.className = 'brand';
+    el.brand.textContent = 'radio.lucadegre.it';
+    el.brand.title = 'Open the radio website';
+    el.brand.addEventListener('click', ev => {
+        ev.preventDefault();
+        window.open(RADIO_SITE, '_blank');
+    });
+    el.stat = document.createElement('div');
+    el.stat.className = 'stat';
+    el.ch = document.createElement('div');
+    el.ch.className = 'ch';
+    el.chLabel = document.createElement('span');
+    el.chLabel.className = 'chlabel';
+    el.chLabel.textContent = 'Ch: ';
+    el.ch.appendChild(el.chLabel);
+
     // One big button: click = radio on / off; mouse wheel = volume (the ring
     // around it shows the level); a slim slider appears on hover as well
     el.power = document.createElement('div');
     el.power.className = 'power';
     el.play = document.createElement('button');
     el.play.className = 'pbtn';
-    el.play.title = 'Radio on / off · mouse wheel: volume';
+    el.play.title = 'Radio on / off · volume: hover here or mouse wheel on the widget';
     el.play.addEventListener('click', togglePlay);
-    el.play.addEventListener('wheel', ev => {
-        ev.preventDefault();
-        const v = Math.min(1, Math.max(0, (audio?.volume ?? 0.7) + (ev.deltaY < 0 ? 0.05 : -0.05)));
-        setVolume(Math.round(v * 100) / 100);
-        flashVolume();
-    }, {passive: false});
     el.volPct = document.createElement('span');
     el.volPct.className = 'volpct';
     el.volSlider = document.createElement('input');
@@ -433,12 +491,14 @@ function buildBar() {
         flashVolume();
     });
     el.power.appendChild(el.play);
-    // Slider and percentage take the place of the top line while shown,
-    // instead of floating over it
+    // Volume (Luca 10/11): the slider opens right from the speaker button,
+    // sideways when the widget is wider than tall, upwards otherwise, so the
+    // mouse goes from the button onto the slider without leaving them
     el.volBox = document.createElement('div');
     el.volBox.className = 'volbox';
-    el.volBox.appendChild(el.volSlider);
     el.volBox.appendChild(el.volPct);
+    el.volBox.appendChild(el.volSlider);
+    el.power.appendChild(el.volBox);
 
     el.now = document.createElement('div');
     el.now.className = 'now';
@@ -450,17 +510,26 @@ function buildBar() {
     el.bar.appendChild(el.coverBox);
     el.bar.appendChild(el.top);
     el.bar.appendChild(el.power);
-    el.bar.appendChild(el.volBox);
     el.bar.appendChild(el.now);
-    // Keep the slider open while the mouse is on the button or on the slider
-    for (const t of [el.power, el.volBox]) {
-        t.addEventListener('mouseenter', () => el.root.classList.add('vol-open'));
-        t.addEventListener('mouseleave', () => setTimeout(() => {
-            if (!el.power.matches(':hover') && !el.volBox.matches(':hover')) {
-                el.root.classList.remove('vol-open');
-            }
-        }, 250));
-    }
+    // The slider stays open while the mouse is on the button or on it, and
+    // for 1.5 s after it leaves them
+    let volCloseTimer = null;
+    el.power.addEventListener('mouseenter', () => {
+        clearTimeout(volCloseTimer);
+        el.volPct.textContent = `${Math.round((audio?.volume ?? 0) * 100)}%`;
+        el.root.classList.add('vol-open');
+    });
+    el.power.addEventListener('mouseleave', () => {
+        clearTimeout(volCloseTimer);
+        volCloseTimer = setTimeout(() => el.root.classList.remove('vol-open'), 1500);
+    });
+    // Mouse wheel anywhere on the widget = volume
+    el.root.addEventListener('wheel', ev => {
+        ev.preventDefault();
+        const v = Math.min(1, Math.max(0, (audio?.volume ?? 0.7) + (ev.deltaY < 0 ? 0.05 : -0.05)));
+        setVolume(Math.round(v * 100) / 100);
+        flashVolume();
+    }, {passive: false});
     new ResizeObserver(() => {
         applyLayout();
         fitAll();
@@ -480,29 +549,77 @@ function buildBar() {
 
 // Layout by window shape (the window is the viewport):
 //  wide   (w/h >= 2.4): cover | station line | button, title row underneath
-//  side   (1.3 - 2.4):  cover with the button on its corner | lines on the right
-//  stack  (< 1.3, square or tall): cover on top (button on its corner), lines below
+//                       (w/h < 3.4: station / title / artist on three lines)
+//  side   (1.6 - 2.4, ~16:9): cover | brand, status, Ch:, title, artist;
+//                       button in the bottom right corner
+//  square (0.6 - 1.6):  cover | brand, status, Ch: on top; title and artist
+//                       across the width underneath; button bottom right
+//  tall   (< 0.6):      cover on top, lines below, button centred at the end
+// In the cards the text has a fixed size (no shrinking titles): the title
+// goes on two lines at most, then "…" (Luca 10/11)
 const WIDE_MIN = 2.4;
-const SIDE_MIN = 1.3;
+const SIDE_MIN = 1.6;
+const SQUARE_MIN = 0.6;
+const PORTRAIT_MAX = 0.85;
+const WIDE_3LINES_MAX = 3.4;
+// Long bar (Luca 10/11, ~500×100): three rows
+//   ON AIR · 🎧 · Ch: station ▾ / title / artist (no brand: Luca 10/11)
+// Very low bars (w/h >= 8, e.g. 600×50) keep the two rows: no room for three
+const WIDE_LONG_MAX = 8;
 function applyLayout() {
     const a = innerWidth / Math.max(1, innerHeight);
-    const mode = a >= WIDE_MIN ? 'wide' : a >= SIDE_MIN ? 'side' : 'stack';
-    if (el.root.dataset.layout === mode) {
+    const mode = a >= WIDE_MIN ? 'wide' : a >= SIDE_MIN ? 'side' : a >= SQUARE_MIN ? 'square' : 'tall';
+    const lines = mode !== 'wide' ? '' : a < WIDE_3LINES_MAX ? '3' : a < WIDE_LONG_MAX ? 'long' : '';
+    if (el.root.dataset.layout === mode && (el.root.dataset.lines || '') === lines &&
+        el.root.dataset.vol === (a >= 1 ? 'h' : 'v') && ('portrait' in el.root.dataset) === (mode === 'square' && a < PORTRAIT_MAX)) {
         return;
     }
+    if (lines) el.root.dataset.lines = lines; else delete el.root.dataset.lines;
+    el.root.dataset.vol = a >= 1 ? 'h' : 'v';
+    // narrow portrait windows (~2:3): bigger text and cover, they fill the height
+    if (mode === 'square' && a < PORTRAIT_MAX) el.root.dataset.portrait = ''; else delete el.root.dataset.portrait;
     el.root.dataset.layout = mode;
-    // The button is its own column in "wide", a badge on the cover otherwise
     if (mode === 'wide') {
-        el.bar.insertBefore(el.power, el.volBox);
+        el.ch.style.fontSize = '';
+        if (lines === 'long') {
+            el.ch.append(el.chLabel, el.more);
+            el.top.append(el.live, el.listeners, el.ch);
+            el.brand.remove();
+            el.bar.append(el.coverBox, el.top, el.power, el.now);
+        } else {
+            el.top.append(el.more, el.live, el.listeners);
+            el.ch.remove();
+            el.bar.append(el.coverBox, el.top, el.power, el.now);
+        }
+        el.info.remove();
     } else {
-        el.coverBox.appendChild(el.power);
+        el.top.style.fontSize = '';
+        el.now.style.fontSize = '';
+        el.ch.style.fontSize = '';
+        el.stat.append(el.live, el.listeners);
+        el.ch.append(el.chLabel, el.more);
+        el.info.append(el.brand, el.stat, el.ch);
+        el.top.remove();
+        if (mode === 'square' && 'portrait' in el.root.dataset) {
+            // cover and button side by side, every line below at full width
+            el.info.append(el.now);
+            el.bar.append(el.coverBox, el.power, el.info);
+        } else if (mode === 'square') {
+            el.bar.append(el.coverBox, el.info, el.now, el.power);
+        } else if (mode === 'side') {
+            el.info.append(el.now);
+            el.bar.append(el.coverBox, el.info, el.power);
+        } else {
+            el.info.append(el.now, el.power);
+            el.bar.append(el.coverBox, el.info);
+        }
     }
 }
 
 // Text that always fits its box: as big as the row height allows, smaller
 // when the width says so (Luca: "better small than cut, it reads anyway").
 // A column box (title and artist on two lines) shares the height among them.
-function fitText(box, heightRatio) {
+function fitText(box, heightRatio, shrinkToWidth = true) {
     if (!box) {
         return;
     }
@@ -514,6 +631,9 @@ function fitText(box, heightRatio) {
     const lines = column ? Math.max(1, [...box.children].filter(c => c.textContent.trim()).length) : 1;
     let size = Math.max(6, h * heightRatio / (column ? lines * 0.85 : 1));
     box.style.fontSize = `${size}px`;
+    if (!shrinkToWidth) {
+        return;     // the row cuts with "…" instead (long bar title)
+    }
     const over = () => box.scrollWidth > box.clientWidth + 0.5 || box.scrollHeight > box.clientHeight + 1;
     for (let i = 0; i < 40 && over() && size > 6; i++) {
         size = Math.max(6, size * 0.92);
@@ -522,8 +642,22 @@ function fitText(box, heightRatio) {
 }
 
 function fitAll() {
-    fitText(el.top, 0.42);
-    fitText(el.now, 0.72);
+    // Only the bar fits its text to the box; the cards use fixed sizes
+    const wide = el.root.dataset.layout === 'wide';
+    if (!wide) {
+        return;
+    }
+    const lines = el.root.dataset.lines;
+    if (lines === 'long') {
+        fitText(el.top, 0.62);
+        // Title and artist rows: size from the height only, long texts end
+        // with "…" instead of becoming tiny (Luca 10/11)
+        fitText(el.now, 0.62, false);
+        return;
+    }
+    const three = lines === '3';
+    fitText(el.top, three ? 0.5 : 0.36);
+    fitText(el.now, three ? 0.5 : 0.42);
 }
 
 let volFlashTimer = null;
@@ -578,7 +712,9 @@ function updateVisibility() {
     if (s.hideWhen === 'speed0' && state.currentSpeed === 0) hide = true;
     else if (s.hideWhen === 'watts0' && state.currentPower === 0) hide = true;
     el.root.classList.toggle('hidden-by-setting', hide);
-    el.root.style.opacity = hide ? '' : (s.opacity ?? 1);
+    // v1.5: "Opacity" is the background only (1 = solid); cover, text and
+    // button always stay sharp
+    el.root.style.setProperty('--bg-alpha', s.opacity ?? 1);
 }
 
 export async function main() {
@@ -590,6 +726,7 @@ export async function main() {
     updateVisibility();
 
     state.channels = await apiChannels();
+    state.tunedChannel = currentChannel();
     updateStationLabel();
     // Show what is on air even before pressing play
     syncPlayer(true);
@@ -614,11 +751,8 @@ export async function main() {
 
     common.settingsStore.addEventListener('changed', ev => {
         const changed = ev.data.changed;
-        if (changed.has('channel')) {
-            state.currentTrack = null;
-            state.nextTrack = null;
-            clearPreload();
-            if (state.wantPlaying) play(); else syncPlayer(true);
+        if (changed.has('channel') && state.tunedChannel !== currentChannel()) {
+            retune();
         }
         if (changed.has('volume') && audio) {
             audio.volume = changed.get('volume');
@@ -633,7 +767,16 @@ export async function main() {
     // so nothing is streamed and the listener is not counted
     setInterval(() => { if (!state.isPlaying && !state.wantPlaying) syncPlayer(true); }, POLL_MS);
 
-    console.log('[Radio v1.4] Initialized');
+    // Station names: if the list did not arrive at start (radio unreachable
+    // for a moment) the bar showed the slug "zwift-time": try again
+    setInterval(async () => {
+        if (!state.channels.length) {
+            state.channels = await apiChannels();
+            updateStationLabel();
+        }
+    }, POLL_MS);
+
+    console.log('[Radio v1.5] Initialized');
 }
 
 // =====================================================

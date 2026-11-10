@@ -1,5 +1,5 @@
 /**
- * DEGRE Finish Well v1.2
+ * DEGRE Finish Well v1.3
  * Final kilometers countdown with bell, sprint loop, and applause
  */
 
@@ -26,6 +26,9 @@ common.settingsStore.setDefault({
     audioApplause: true
 });
 
+// The finish counts only if we saw less than this many meters to go (and
+// at least 10) earlier in the same event
+const FINISH_ARM_M = 1000;
 // How long the checkered flag stays on screen after the finish
 const FLAG_DURATION_MS = 10000;
 
@@ -41,6 +44,7 @@ const state = {
     sprintPlaying: false,
     sprintArmed: false,
     applausePlayed: false,
+    finishArmed: false,
     finishedTime: null,
     flagTimeout: null,
     // Events already finished this session: never re-trigger the finish
@@ -179,24 +183,24 @@ function updateDisplay() {
                       || state.currentState === 'FINISHED';
     const hasSolidBackground = !settings.bgTransparent;
     
-    // If solid background, always show widget (for positioning)
-    // If transparent, use dimmed state when not visible
-    if (isVisible || hasSolidBackground) {
-        elements.container.classList.remove('dimmed');
-    } else {
-        elements.container.classList.add('dimmed');
-    }
-    
+    // Solid background: always shown (for positioning), countdown at any
+    // distance. Transparent: the countdown appears within visibilityDistance
+    const showCount = (isVisible || hasSolidBackground) && state.distanceRemaining > 0;
+    const idle = state.currentState !== 'FINISHED' && !showCount;
+    // Transparent and nothing to show: "----" only while the mouse is over it
+    elements.distance.classList.toggle('idle', idle && !hasSolidBackground);
+
     if (state.currentState === 'FINISHED') {
-        // Show checkered flag instead of 0
-        elements.distance.textContent = 'ðŸ';
+        // Show checkered flag instead of 0 (v1.2 had the emoji saved with
+        // broken encoding and showed "ðŸ")
+        elements.distance.textContent = '\u{1F3C1}';
         elements.distance.classList.add('finished');
-    } else if (state.distanceRemaining > 0) {
+    } else if (showCount) {
         elements.distance.textContent = formatDistance(state.distanceRemaining);
         elements.distance.classList.remove('finished');
     } else {
-        // Not in race - show placeholder if background is solid
-        elements.distance.textContent = hasSolidBackground ? '----' : '';
+        // Not in race / not near the finish yet: placeholder to place the window
+        elements.distance.textContent = '----';
         elements.distance.classList.remove('finished');
     }
 }
@@ -205,11 +209,10 @@ function updateDisplay() {
 function applyBackground() {
     const settings = getSettingsDirect();
     
-    if (settings.bgTransparent) {
-        elements.container.style.setProperty('--bg-color', 'transparent');
-    } else {
-        elements.container.style.setProperty('--bg-color', settings.bgColor || '#000000');
-    }
+    const hex = /^#?([0-9a-f]{6})$/i.exec(settings.bgColor || '')?.[1] || '000000';
+    const rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ');
+    elements.container.style.setProperty('--bg-rgb', settings.bgTransparent ? '0, 0, 0' : rgb);
+    elements.container.classList.toggle('transparent', !!settings.bgTransparent);
     
     const opacity = settings.opacity !== undefined ? settings.opacity : 1;
     elements.container.style.setProperty('--widget-opacity', opacity);
@@ -255,6 +258,11 @@ async function onAthleteUpdate(athleteData) {
             return;
         }
 
+        // A new event (next race, Luca 10/11: back-to-back races left bell,
+        // applause and flag of the previous one): start from scratch
+        if (state.eventSubgroupId && state.eventSubgroupId !== eventSubgroupId) {
+            resetState();
+        }
         state.eventSubgroupId = eventSubgroupId;
 
         const eventDistance = await getEventDistance(eventSubgroupId);
@@ -262,11 +270,18 @@ async function onAthleteUpdate(athleteData) {
             state.eventDistance = eventDistance;
             const elapsedDistance = athleteState.eventDistance || 0;
             state.distanceRemaining = Math.max(0, eventDistance - elapsedDistance);
+            // Armed only once we have really seen the countdown running
+            // inside this event (Luca 10/11: entering the pen showed the
+            // flag and the applause, with the length unknown or the
+            // distance of the previous ride still in the telemetry)
+            if (state.distanceRemaining >= 10 && state.distanceRemaining <= FINISH_ARM_M) {
+                state.finishArmed = true;
+            }
         }
 
-        // Finish only from VISIBLE: we must actually have ridden the final
-        // stretch inside the event, not just appeared near the line
-        if (state.distanceRemaining < 10 && state.currentState === 'VISIBLE') {
+        // Finish only after riding the last stretch of this event
+        if (state.finishArmed && eventDistance > 0 && state.distanceRemaining < 10 &&
+            state.currentState === 'VISIBLE') {
             finishRace(eventSubgroupId);
             return;
         }
@@ -274,7 +289,7 @@ async function onAthleteUpdate(athleteData) {
         state.currentState = 'VISIBLE';
         
         // Check bell
-        if (settings.bellDistance && state.distanceRemaining <= settings.bellDistance && !state.bellPlayed) {
+        if (settings.bellDistance && state.distanceRemaining > 0 && state.distanceRemaining <= settings.bellDistance && !state.bellPlayed) {
             playBell();
         }
         
@@ -327,6 +342,7 @@ function resetState() {
     state.bellPlayed = false;
     state.sprintArmed = false;
     state.applausePlayed = false;
+    state.finishArmed = false;
     stopSprintLoop();
     clearTimeout(state.flagTimeout);
     state.flagTimeout = null;
@@ -353,8 +369,7 @@ export async function main() {
     applyFontSize();
     
     // Initial state
-    elements.distance.textContent = '';
-    elements.container.classList.add('dimmed');
+    updateDisplay();
     
     // Subscription
     common.subscribe('athlete/watching', onAthleteUpdate);
@@ -373,7 +388,7 @@ export async function main() {
         applyFontSize();
     }, 2000);
     
-    console.log('[DEGRE Finish Well v1.2] Initialized');
+    console.log('[DEGRE Finish Well v1.3] Initialized');
 }
 
 export async function settingsMain() {

@@ -17,7 +17,7 @@ html, body {
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    background: var(--bg-color, #000000);
+    background: rgba(var(--bg-rgb, 0, 0, 0), var(--bg-alpha, 1));
     border-radius: 8px;
     opacity: var(--widget-opacity, 1);
     transition: opacity 0.3s ease;
@@ -25,21 +25,25 @@ html, body {
     box-sizing: border-box;
 }
 
-/* Dimmed state - nearly invisible but hoverable */
-#content.dimmed {
-    opacity: 0.02;
-}
-
-/* On hover, reveal dimmed content */
-body:hover #content.dimmed {
-    opacity: 1;
-}
+/* v1.3 transparent background: Windows lets the mouse through pixels that
+   are 100% transparent, so at rest the background keeps an alpha of 1/255
+   (invisible to the eye, still hoverable); on hover it shows at half
+   strength, with "----" to see where the window is. The digits are never
+   faded (v1.2 faded the whole widget to 2% instead). */
+#content.transparent { --bg-alpha: 0.004; }
+body:hover #content.transparent { --bg-alpha: 0.5; }
+#distance.idle { color: transparent; text-shadow: none; }
+body:hover #distance.idle { color: rgba(255, 255, 255, 0.5); }
 
 /* Distance display */
 #distance {
-    font-family: 'Roboto Mono', monospace;
+    /* v1.3 (Luca 10/11): Barlow Condensed, real italic. Not monospaced, but
+       with tabular figures every digit is as wide as the others, so the
+       number does not jump left and right while it counts down */
+    font-family: 'Barlow Condensed', 'Roboto Mono', monospace;
     font-weight: 700;
     font-style: italic;
+    font-variant-numeric: tabular-nums;
     color: white;
     text-align: center;
     line-height: 1;
@@ -49,7 +53,6 @@ body:hover #content.dimmed {
         1px -1px 0 rgba(0,0,0,0.8),
         -1px 1px 0 rgba(0,0,0,0.8),
         0 0 20px rgba(0,0,0,0.5);
-    -webkit-text-stroke: 2px rgba(100,100,100,0.6);
 }
 
 /* Auto-size mode: fill container */
