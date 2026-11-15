@@ -3,7 +3,7 @@
 Professional widget collection for competitive Zwift racing and streaming.
 
 **Author:** Luca De Gregorio  
-**Version:** 3.7.1  
+**Version:** 3.8.0  
 **License:** MIT
 
 ---
@@ -70,6 +70,8 @@ The Zwift chat, translated into your language.
 - Every message translated as it arrives; messages already in your language are left untouched
 - Free Google translator, no setup; or your own Gemini key for a better grasp of Zwift slang
 - Optional read-aloud of the translated messages (your team only, or everyone), with a male or female voice by the rider's gender
+- New (beta): Gemini AI voices. With your Gemini key every rider gets a natural voice of their own, always the same one; if Gemini is busy or the free quota runs out, the computer voices take over
+- Messages missed when Sauce stops passing them on (e.g. a second race in a row) are recovered automatically
 - Adjustable text size, follows the newest message automatically
 - Read only: Sauce follows the race in Fan View, so it cannot send messages or see private ones
 
@@ -105,6 +107,7 @@ Customizable scrolling text overlay.
 
 ## Links
 
+- **Video:** [Chat Translate with Gemini voices and Radio in a race](https://www.youtube.com/watch?v=husbP8Msg2k)
 - **GitHub:** [github.com/lucadegre/degre-mods](https://github.com/lucadegre/degre-mods)
 - **Author:** [lucadegre.it](https://lucadegre.it)
 

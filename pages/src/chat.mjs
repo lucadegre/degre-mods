@@ -1,5 +1,5 @@
 /**
- * DEGRE Chat Translate v1.1
+ * DEGRE Chat Translate v1.2
  * Zwift chat with every message translated into your language.
  *
  * Written from scratch on the public Sauce4Zwift mod API (the same calls the
@@ -51,6 +51,7 @@ common.settingsStore.setDefault({
     ttsName: true,             // say who wrote it ("Marco: ...")
     ttsVoice: '',              // voice for men and riders of unknown gender ('' = automatic)
     ttsVoiceFemale: '',        // voice for women ('' = automatic)
+    ttsEngine: 'system',       // system (the computer's voices) | gemini (online, Gemini key)
     ttsRate: 1.1,
     ttsVolume: 100,
 });
@@ -342,6 +343,8 @@ export async function testGeminiKey(key) {
 // READ ALOUD (text to speech, the computer's own voices)
 // =====================================================
 
+// Missed messages older than this are not recovered (10 min)
+const RECOVER_MAX_AGE_S = 600;
 const TTS_MAX_QUEUE = 3;        // a burst of messages: the oldest unread are dropped
 const TTS_MAX_CHARS = 220;
 const ttsState = {muted: false, selfId: null, selfTeam: null, queue: [], speaking: false, current: null};
@@ -389,12 +392,102 @@ function ttsVoice(gender) {
     return inLang.find(v => want.test(v.name)) || inLang[0] || null;
 }
 
-function ttsNext() {
-    if (ttsState.speaking || !ttsState.queue.length) {
+// Gemini voices (Luca 11/11): online, natural, with the same key as the
+// translation. Newest model first; a 404 moves to the next one. Any error
+// or a used-up quota falls back to the computer's voices for a while.
+const GEMINI_TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts',
+    'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
+const GEMINI_TTS_TIMEOUT_MS = 8000;
+const GEMINI_TTS_PAUSE_MS = 5 * 60 * 1000;
+// Prebuilt voices: the API does not say the gender, these are the known ones
+export const GEMINI_VOICES = {
+    male: ['Charon', 'Puck', 'Fenrir', 'Orus', 'Enceladus', 'Iapetus', 'Algieba', 'Algenib',
+        'Rasalgethi', 'Alnilam', 'Schedar', 'Achird', 'Zubenelgenubi', 'Sadachbia', 'Sadaltager', 'Umbriel'],
+    female: ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome',
+        'Gacrux', 'Laomedeia', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Achernar'],
+};
+const geminiTts = {model: 0, form: 0, pausedUntil: 0, lastMs: 0, lastError: ''};
+
+function pcmToWav(pcm, rate = 24000) {
+    const h = new DataView(new ArrayBuffer(44));
+    const w = (o, str) => [...str].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); h.setUint32(4, 36 + pcm.length, true); w(8, 'WAVE'); w(12, 'fmt ');
+    h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+    h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true);
+    h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, pcm.length, true);
+    return new Blob([h.buffer, pcm], {type: 'audio/wav'});
+}
+
+/** Text -> audio Blob (wav) from Gemini. Throws on any problem. */
+// One voice per rider (Luca 11/11): picked from the rider's Zwift id, so the
+// same rider always has the same voice, in every race and on every PC. Men
+// and riders of unknown gender from the male voices, women from the female.
+function geminiVoiceFor(riderId, gender) {
+    const list = gender === 'female' ? GEMINI_VOICES.female : GEMINI_VOICES.male;
+    const n = Math.abs(Math.imul(Number(riderId) || 0, 2654435761)) >>> 0;
+    return list[n % list.length];
+}
+
+export async function geminiSpeech(text, gender, key, riderId) {
+    const voice = geminiVoiceFor(riderId, gender);
+    const t0 = performance.now();
+    // the voice field changed name over the API versions: new form first
+    const bodies = [
+        {voiceConfig: {voice}},
+        {voiceConfig: {prebuiltVoiceConfig: {voiceName: voice}}},
+    ];
+    while (geminiTts.model < GEMINI_TTS_MODELS.length) {
+        const model = GEMINI_TTS_MODELS[geminiTts.model];
+        let resp;
+        for (let i = geminiTts.form; i < bodies.length; i++) {
+            const speechConfig = bodies[i];
+            resp = await fetchWithTimeout(`${GEMINI_BASE}/models/${model}:generateContent`, {
+                method: 'POST',
+                headers: {'content-type': 'application/json', 'x-goog-api-key': key},
+                body: JSON.stringify({
+                    contents: [{role: 'user', parts: [{text}]}],
+                    generationConfig: {responseModalities: ['AUDIO'], speechConfig},
+                }),
+            }, GEMINI_TTS_TIMEOUT_MS);
+            if (resp.status !== 400) {
+                if (resp.ok) {
+                    geminiTts.form = i;     // remember the form this model accepts
+                }
+                break;
+            }
+        }
+        if (resp.status === 404) {
+            geminiTts.model++;      // model not there (any more): next one
+            geminiTts.form = 0;
+            continue;
+        }
+        if (!resp.ok) {
+            const e = new Error(resp.status === 429 ? 'daily quota used up (or too many requests)' :
+                resp.status === 401 || resp.status === 403 ? 'key rejected' : `Gemini answered ${resp.status}`);
+            e.status = resp.status;
+            throw e;
+        }
+        const data = await resp.json();
+        const part = (data?.candidates?.[0]?.content?.parts || []).find(p => p.inlineData?.data);
+        if (!part) {
+            throw new Error('no audio in the answer');
+        }
+        const bin = Uint8Array.from(atob(part.inlineData.data), c => c.charCodeAt(0));
+        const mime = part.inlineData.mimeType || '';
+        const isWav = bin[0] === 0x52 && bin[1] === 0x49 && bin[2] === 0x46 && bin[3] === 0x46;   // "RIFF"
+        const rate = Number((mime.match(/rate=(\d+)/) || [])[1]) || 24000;
+        geminiTts.lastMs = Math.round(performance.now() - t0);
+        return {blob: isWav ? new Blob([bin], {type: 'audio/wav'}) : pcmToWav(bin, rate), model, voice};
+    }
+    geminiTts.model = 0;
+    throw new Error('no Gemini voice model available for this key');
+}
+
+function speakSystem(text, gender, done) {
+    if (!('speechSynthesis' in window)) {
+        done();
         return;
     }
-    const item = ttsState.queue.shift();
-    const {text, gender} = typeof item === 'string' ? {text: item, gender: null} : item;
     const s = common.settingsStore.get();
     const u = new SpeechSynthesisUtterance(text);
     const v = ttsVoice(gender);
@@ -406,30 +499,84 @@ function ttsNext() {
     }
     u.rate = Number(s.ttsRate) || 1;
     u.volume = Math.min(1, Math.max(0, (Number(s.ttsVolume) || 100) / 100));
-    ttsState.speaking = true;
     // Chromium sometimes never fires 'end' (utterance garbage collected,
     // audio device changed...): 'speaking' stayed true and the voice went
     // silent for good until the window was reopened (Luca 10/11, second
     // race in a row). Keep a reference and give up after a generous time.
     ttsState.current = u;
+    const watchdog = setTimeout(() => {
+        speechSynthesis.cancel();
+        done();
+    }, 4000 + text.length * 150 / (u.rate || 1));
+    const end = () => {
+        clearTimeout(watchdog);
+        done();
+    };
+    u.onend = end;
+    u.onerror = end;
+    speechSynthesis.speak(u);
+}
+
+async function speakGemini(text, gender, riderId, done) {
+    const s = common.settingsStore.get();
+    let url;
+    try {
+        const {blob} = await geminiSpeech(text, gender, s.geminiKey.trim(), riderId);
+        url = URL.createObjectURL(blob);
+    } catch (e) {
+        geminiTts.lastError = e.message;
+        geminiTts.pausedUntil = Date.now() + GEMINI_TTS_PAUSE_MS;
+        notice(`Gemini voice: ${e.message}. Computer voices for 5 minutes`);
+        speakSystem(text, gender, done);
+        return;
+    }
+    const a = new Audio(url);
+    a.volume = Math.min(1, Math.max(0, (Number(s.ttsVolume) || 100) / 100));
+    a.playbackRate = Number(s.ttsRate) || 1;
+    ttsState.current = a;
+    let watchdog;
+    const end = () => {
+        clearTimeout(watchdog);
+        URL.revokeObjectURL(url);
+        done();
+    };
+    a.onended = end;
+    a.onerror = end;
+    a.onloadedmetadata = () => {
+        clearTimeout(watchdog);
+        watchdog = setTimeout(end, (a.duration / a.playbackRate) * 1000 + 3000);
+    };
+    watchdog = setTimeout(end, 30000);
+    a.play().catch(end);
+}
+
+function useGeminiVoice() {
+    const s = common.settingsStore.get();
+    return s.ttsEngine === 'gemini' && !!(s.geminiKey || '').trim() && geminiTts.pausedUntil < Date.now();
+}
+
+function ttsNext() {
+    if (ttsState.speaking || !ttsState.queue.length) {
+        return;
+    }
+    const item = ttsState.queue.shift();
+    const {text, gender, from} = typeof item === 'string' ? {text: item, gender: null} : item;
+    ttsState.speaking = true;
     let finished = false;
     const done = () => {
         if (finished) {
             return;
         }
         finished = true;
-        clearTimeout(watchdog);
         ttsState.current = null;
         ttsState.speaking = false;
         ttsNext();
     };
-    const watchdog = setTimeout(() => {
-        speechSynthesis.cancel();
-        done();
-    }, 4000 + text.length * 150 / (u.rate || 1));
-    u.onend = done;
-    u.onerror = done;
-    speechSynthesis.speak(u);
+    if (useGeminiVoice()) {
+        speakGemini(text, gender, from, done);
+    } else {
+        speakSystem(text, gender, done);
+    }
 }
 
 function teamKey(t) {
@@ -440,7 +587,8 @@ function teamKey(t) {
 async function maybeSpeak(chat, text) {
     const s = common.settingsStore.get();
     const mode = s.ttsMode || 'off';
-    if (mode === 'off' || ttsState.muted || !('speechSynthesis' in window) || chat.muted || !text) {
+    if (mode === 'off' || ttsState.muted || chat.muted || !text ||
+        (!('speechSynthesis' in window) && !useGeminiVoice())) {
         return;
     }
     if (ttsState.selfId && chat.from === ttsState.selfId) {
@@ -459,7 +607,7 @@ async function maybeSpeak(chat, text) {
         line = `${chat.firstName}: ${line}`;
     }
     const gender = await riderGender(chat.from);
-    ttsState.queue.push({text: line, gender});
+    ttsState.queue.push({text: line, gender, from: chat.from});
     while (ttsState.queue.length > TTS_MAX_QUEUE) {
         ttsState.queue.shift();
     }
@@ -596,9 +744,15 @@ export async function main() {
                 ttsState.muted = false;
             } else {
                 ttsState.muted = !ttsState.muted;
-                if (ttsState.muted && 'speechSynthesis' in window) {
+                if (ttsState.muted) {
                     ttsState.queue = [];
-                    speechSynthesis.cancel();
+                    if ('speechSynthesis' in window) {
+                        speechSynthesis.cancel();
+                    }
+                    if (ttsState.current instanceof HTMLAudioElement) {
+                        ttsState.current.pause();
+                    }
+                    ttsState.current = null;
                     ttsState.speaking = false;
                 }
             }
@@ -687,14 +841,26 @@ export async function main() {
         el._armCleanup();
     }
 
+    // Every message shown, to add the ones missed without doubles
+    const seen = new Set();
+    const chatKey = c => `${c.from}|${c.ts}|${c.message}`;
+
     function onChat(chat, ageS, opts = {}) {
+        const key = chatKey(chat);
+        if (seen.has(key)) {
+            return null;
+        }
+        seen.add(key);
+        if (seen.size > 2000) {
+            seen.delete(seen.values().next().value);
+        }
         const dm = !!chat.to;
         const prev = lastEntry();
         // Consecutive messages from the same rider go in the same bubble
         if (prev && Number(prev.dataset.from) === chat.from && prev.classList.contains('dm') === dm &&
             !prev.classList.contains('fadeout') && !chat.muted && !prev.classList.contains('muted')) {
             prev.dataset.ts = chat.ts;
-            prev.querySelector('.message').appendChild(makeChunk(chat.message, chat, !opts.instant));
+            prev.querySelector('.message').appendChild(makeChunk(chat.message, chat, !opts.instant && !opts.quiet));
             follow();
             prev._armCleanup?.();
             return prev;
@@ -722,7 +888,7 @@ export async function main() {
                     <div class="live"></div>
                     <div class="message"></div>
                 </div>`;
-            el.querySelector('.message').appendChild(makeChunk(chat.message, chat, !opts.instant));
+            el.querySelector('.message').appendChild(makeChunk(chat.message, chat, !opts.instant && !opts.quiet));
             untrack = trackLive(chat.from, el);
         }
         el.addEventListener('dblclick', () => connected && common.rpc.watch(chat.from));
@@ -754,12 +920,65 @@ export async function main() {
         if (cleanup && age > cleanup) {
             continue;
         }
-        newest = onChat(x, age, {instant: true});
+        newest = onChat(x, age, {instant: true}) || newest;
     }
     if (newest) {
         follow(300);
     }
-    common.subscribe('chat', onChat, {persistent: true});
+    const onLiveChat = chat => onChat(chat);
+    common.subscribe('chat', onLiveChat, {persistent: true});
+
+    // Safety net (Luca 10/11: at the second race in a row no new message
+    // arrived, Sauce had them: reopening the window showed them). Every
+    // minute, and when the event changes, ask Sauce for the latest messages
+    // and add the ones missing; on an event change also subscribe again.
+    async function recoverMissed() {
+        let history;
+        try {
+            history = await common.rpc.getChatHistory();
+        } catch {
+            return;
+        }
+        const secs = common.settingsStore.get('cleanup');
+        let added = 0;
+        for (const x of (history || []).slice().reverse()) {
+            if (seen.has(chatKey(x))) {
+                continue;
+            }
+            const age = (nowTs() - x.ts) / 1000;
+            if ((secs && age > secs) || age > RECOVER_MAX_AGE_S) {
+                seen.add(chatKey(x));
+                continue;
+            }
+            // read aloud only what is still fresh
+            onChat(x, age, {quiet: age > 30});
+            added++;
+        }
+        if (added) {
+            console.warn(`Chat: recovered ${added} missed message(s)`);
+        }
+    }
+    async function resubscribe() {
+        try {
+            await common.unsubscribe('chat', onLiveChat);
+        } catch {
+            // not subscribed (any more): fine
+        }
+        try {
+            await common.subscribe('chat', onLiveChat, {persistent: true});
+        } catch (e) {
+            console.warn('Chat: subscribe again failed', e);
+        }
+    }
+    setInterval(recoverMissed, 60000);
+    let lastSubgroup = null;
+    common.subscribe('athlete/watching', data => {
+        const sg = data?.state?.eventSubgroupId || 0;
+        if (lastSubgroup !== null && sg !== lastSubgroup) {
+            resubscribe().then(() => setTimeout(recoverMissed, 3000));
+        }
+        lastSubgroup = sg;
+    });
 
     // "Demo messages" setting (or ?test in the URL): fake foreign-language
     // messages every few seconds, to try the translation without riding
@@ -817,7 +1036,7 @@ export async function settingsMain() {
     }
     await common.initSettingsForm('form#options')();
     fillVoices();
-    document.querySelector('#try-tts')?.addEventListener('click', ev => {
+    document.querySelector('#try-tts')?.addEventListener('click', async ev => {
         ev.preventDefault();
         const tl = targetLang();
         const sample = tl.startsWith('it') ? 'Marco: aspettatemi in cima, arrivo.' :
@@ -828,6 +1047,38 @@ export async function settingsMain() {
             tl.startsWith('de') ? 'Giulia: ok, ich warte kurz.' :
             tl.startsWith('fr') ? 'Giulia: ok, je ralentis un peu.' :
             tl.startsWith('es') ? 'Giulia: vale, freno un poco.' : 'Giulia: ok, easing off a bit.';
+        const out = document.querySelector('#try-result');
+        const st = common.settingsStore.get();
+        if (st.ttsEngine === 'gemini' && (st.geminiKey || '').trim()) {
+            // Gemini: measure how long each sentence takes to arrive
+            out.className = 'test-result';
+            out.textContent = 'Asking Gemini...';
+            const times = [];
+            const play = blob => new Promise(resolve => {
+                const a = new Audio(URL.createObjectURL(blob));
+                a.volume = Math.min(1, Math.max(0, (Number(st.ttsVolume) || 100) / 100));
+                a.playbackRate = Number(st.ttsRate) || 1;
+                a.onended = a.onerror = resolve;
+                a.play().catch(resolve);
+            });
+            try {
+                for (const [text, g, id] of [[sample, 'male', 1001], [sampleF, 'female', 1002]]) {
+                    const t0 = performance.now();
+                    const r = await geminiSpeech(text, g, st.geminiKey.trim(), id);
+                    times.push(`${r.voice} ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+                    out.textContent = `Model ${r.model}: ${times.join(', ')}`;
+                    await play(r.blob);
+                }
+                out.classList.add('ok');
+            } catch (e) {
+                out.textContent = `Gemini voice failed: ${e.message}`;
+                out.classList.add('err');
+            }
+            return;
+        }
+        if (out) {
+            out.textContent = '';
+        }
         ttsState.queue = [{text: sample, gender: 'male'}, {text: sampleF, gender: 'female'}];
         ttsState.speaking = false;
         speechSynthesis.cancel();

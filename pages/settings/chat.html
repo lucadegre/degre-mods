@@ -108,6 +108,13 @@
                 <key>Say the name:</key>
                 <input type="checkbox" name="ttsName"/>
             </label>
+            <label title="Computer voices: free, instant. Gemini: natural voices online, with your Gemini key (above)">
+                <key>Voices:</key>
+                <select name="ttsEngine">
+                    <option value="system">This computer</option>
+                    <option value="gemini">Gemini AI voices (beta, online, needs your key)</option>
+                </select>
+            </label>
             <label title="Used for men, and for riders whose gender is not known">
                 <key>Voice (men):</key>
                 <select name="ttsVoice"><!-- filled by JS --></select>
@@ -127,12 +134,15 @@
                 <input type="number" name="ttsVolume" min="0" max="100" step="5"/>%
             </label>
             <div class="row"><button id="try-tts">Try the voices</button></div>
+            <div id="try-result" class="test-result"></div>
             <div class="hint">Each message is read with the voice for the rider's gender, as set in their Zwift
                 profile. With "automatic" the widget picks a male or female voice of your language by its name.
                 Your team is recognised from the tag in your Zwift name. Your own messages and the
                 ones already on screen when the window opens are not read. Direct messages never reach Sauce
                 (it reads the chat with its own Fan View account), so they are not read either. The speaker button in the chat title bar
-                mutes it on the fly.</div>
+                mutes it on the fly. With Gemini AI voices every rider gets a voice of their own (male or female), always the same one, and the two voice menus below are not used. Every message read is one request on your key: if Gemini
+                fails or the free daily quota runs out, the computer voices take over for 5 minutes. With
+                Gemini the try button shows how many seconds each sentence takes to arrive.</div>
 
             <div class="title">Display</div>
 
