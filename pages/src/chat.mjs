@@ -581,7 +581,7 @@ async function speakGemini(text, gender, riderId, done) {
         const wait = e.waitMs || GEMINI_TTS_PAUSE_MS;
         geminiTts.pausedUntil = Date.now() + wait;
         const mins = Math.round(wait / 60000);
-        notice(`Gemini voice: ${e.message}. Computer voices for ` +
+        addSysNote(`Gemini voice: ${e.message}. Computer voices for ` +
             (wait < 90000 ? `${Math.round(wait / 1000)} seconds` : mins >= 90 ? `${Math.round(mins / 60)} hours` : `${mins} minutes`));
         speakSystem(text, gender, done);
         return;
@@ -605,6 +605,11 @@ async function speakGemini(text, gender, riderId, done) {
     watchdog = setTimeout(end, 30000);
     a.play().catch(end);
 }
+
+// Gemini voice notes go into the chat itself, black, and scroll away with
+// the messages (Luca 15/11: the status line vanished before he could read it)
+let addSysNote = msg => notice(msg);
+let budgetNoteAt = 0;
 
 function useGeminiVoice() {
     const s = common.settingsStore.get();
@@ -634,6 +639,13 @@ function ttsNext() {
         ttsState.speaking = false;
         ttsNext();
     };
+    const st = common.settingsStore.get();
+    if (st.ttsEngine === 'gemini' && (st.geminiKey || '').trim() && geminiTts.pausedUntil < Date.now() &&
+        !geminiBudgetLeft() && Date.now() - budgetNoteAt > 60000) {
+        budgetNoteAt = Date.now();
+        addSysNote(`Gemini voice: near the free limit of ${rpmLimit()} messages per minute. ` +
+            'Computer voices for the next messages');
+    }
     if (useGeminiVoice()) {
         speakGemini(text, gender, from, done);
     } else {
@@ -965,8 +977,19 @@ export async function main() {
         return el;
     }
 
+    addSysNote = msg => {
+        const el = document.createElement('div');
+        el.className = 'entry sysnote';
+        el.innerHTML = `<div class="body"><div class="message">${escapeHtml(msg)}</div></div>`;
+        content.appendChild(el);
+        follow();
+        void el.offsetLeft;
+        el.classList.add('shown');
+        armCleanup(el, 0, null);
+    };
+
     setInterval(() => {
-        for (const el of content.querySelectorAll('.entry:not(.muted)')) {
+        for (const el of content.querySelectorAll('.entry:not(.muted):not(.sysnote)')) {
             const age = fmtAge(Number(el.dataset.ts));
             if (el._age !== age) {
                 el.querySelector('.header .age').innerHTML = age;

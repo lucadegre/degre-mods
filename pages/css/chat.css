@@ -65,6 +65,13 @@ html:not(.connected) .only-connected {
     font-variant: all-small-caps;
 }
 
+.entry.sysnote {
+    background-color: #000;
+    border: 0.08em solid #ffb74d;
+    color: #ffcf80;
+}
+.entry.sysnote .body { padding: 0.35em 0.6em; font-size: 0.85em; }
+
 .entry .avatar {
     flex: 0 0 auto;
     align-self: center;
