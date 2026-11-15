@@ -175,3 +175,25 @@ html.hide-original .chunk .original { display: none; }
 
 /* Read-aloud toggle in the title bar: dimmed when off or muted */
 #tts-toggle.off { opacity: 0.45; }
+
+/* Read-aloud toggle always visible in the bottom right corner */
+#tts-float {
+    position: fixed;
+    right: 0.35rem;
+    bottom: 0.35rem;
+    z-index: 10;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 1.1rem;
+    color: #fff;
+    background: rgb(0 0 0 / 0.7);
+    border: 0.08rem solid #ffb74d;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+}
+#tts-float.off { color: rgb(255 255 255 / 0.6); border-color: rgb(255 255 255 / 0.35); }
+#tts-float:hover { background: #000; }

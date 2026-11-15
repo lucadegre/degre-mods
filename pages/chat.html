@@ -10,7 +10,7 @@
 
     <link id="favicon" rel="shortcut icon" href="./images/icon.png"/>
     <link rel="stylesheet" href="/pages/css/common.css"/>
-    <link rel="stylesheet" href="css/chat.css?v=0.1.5"/>
+    <link rel="stylesheet" href="css/chat.css?v=0.1.6"/>
 
     <script type="module">
         import {main} from './src/chat.mjs';
@@ -35,6 +35,9 @@
     <div id="content"></div>
 
     <div id="translate-status"></div>
+
+    <!-- read aloud on/off, always visible (Luca 15/11): one click mutes, no requests while muted -->
+    <div id="tts-float" class="off"><ms>volume_off</ms></div>
 
 </body>
 </html>

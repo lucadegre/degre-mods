@@ -702,14 +702,13 @@ async function refreshSelf() {
 }
 
 function syncTtsButton() {
-    const b = document.querySelector('#tts-toggle');
-    if (!b) {
-        return;
-    }
     const off = ttsState.muted || (common.settingsStore.get('ttsMode') || 'off') === 'off';
-    b.innerHTML = `<ms>${off ? 'volume_off' : 'record_voice_over'}</ms>`;
-    b.title = off ? 'Read aloud: off (click to turn on)' : 'Read aloud: on (click to mute)';
-    b.classList.toggle('off', off);
+    // title bar button and the always visible one in the corner (Luca 15/11)
+    for (const b of document.querySelectorAll('#tts-toggle, #tts-float')) {
+        b.innerHTML = `<ms>${off ? 'volume_off' : 'record_voice_over'}</ms>`;
+        b.title = off ? 'Read aloud: off (click to turn on)' : 'Read aloud: on (click to mute)';
+        b.classList.toggle('off', off);
+    }
 }
 
 
@@ -811,9 +810,9 @@ export async function main() {
 
     refreshSelf();
     setInterval(refreshSelf, 60000);
-    const ttsBtn = document.querySelector('#tts-toggle');
-    if (ttsBtn) {
-        ttsBtn.addEventListener('click', () => {
+    for (const ttsBtn of document.querySelectorAll('#tts-toggle, #tts-float')) {
+        ttsBtn.addEventListener('click', ev => {
+            ev.stopPropagation();
             if ((common.settingsStore.get('ttsMode') || 'off') === 'off') {
                 common.settingsStore.set('ttsMode', 'team');
                 ttsState.muted = false;
