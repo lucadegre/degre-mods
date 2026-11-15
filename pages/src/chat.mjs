@@ -406,7 +406,57 @@ export const GEMINI_VOICES = {
     female: ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome',
         'Gacrux', 'Laomedeia', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Achernar'],
 };
-const geminiTts = {model: 0, form: 0, pausedUntil: 0, lastMs: 0, lastError: ''};
+const geminiTts = {model: 0, form: 0, pausedUntil: 0, lastMs: 0, lastError: '', sent: []};
+
+// Free keys have a per-minute and a per-day limit (Luca 15/11: a burst of
+// greetings used up the minute and the voice went silent for 5 minutes).
+// The per-minute limit Google reports in the 429 is remembered, and the
+// widget stays one request below it: over it, the computer voice reads.
+const RPM_KEY = 'degre-chat-gemini-tts-rpm';
+function rpmLimit() {
+    try {
+        return Number(localStorage.getItem(RPM_KEY)) || 0;
+    } catch {
+        return 0;
+    }
+}
+function geminiBudgetLeft() {
+    const now = Date.now();
+    geminiTts.sent = geminiTts.sent.filter(t => now - t < 60000);
+    const lim = rpmLimit();
+    return !lim || geminiTts.sent.length < Math.max(1, lim - 1);
+}
+
+/** Reads Google's 429: per minute or per day, how long to wait, the limit. */
+async function quotaError(resp) {
+    let info = {};
+    try {
+        info = (await resp.json())?.error || {};
+    } catch {
+        // no body
+    }
+    const details = info.details || [];
+    const ids = details.flatMap(d => (d.violations || []).map(v => v.quotaId || '')).join(' ');
+    const daily = /PerDay/i.test(ids) || (!/PerMinute/i.test(ids) && /per day|daily/i.test(info.message || ''));
+    const retry = details.find(d => d.retryDelay)?.retryDelay;
+    let waitMs = retry ? parseFloat(retry) * 1000 : 0;
+    const lim = Number(((info.message || '').match(/limit:\s*(\d+)/) || [])[1]) || 0;
+    if (!daily && lim) {
+        try {
+            localStorage.setItem(RPM_KEY, String(lim));
+        } catch {
+            // private mode: guessed again next time
+        }
+    }
+    if (!waitMs) {
+        waitMs = daily ? 60 * 60 * 1000 : 30 * 1000;
+    }
+    const e = new Error(daily ? 'free quota for today used up' : 'per-minute limit reached');
+    e.status = 429;
+    e.waitMs = Math.min(waitMs + 1000, daily ? 6 * 60 * 60 * 1000 : 5 * 60 * 1000);
+    e.daily = daily;
+    return e;
+}
 
 function pcmToWav(pcm, rate = 24000) {
     const h = new DataView(new ArrayBuffer(44));
@@ -441,6 +491,7 @@ export async function geminiSpeech(text, gender, key, riderId) {
         let resp;
         for (let i = geminiTts.form; i < bodies.length; i++) {
             const speechConfig = bodies[i];
+            geminiTts.sent.push(Date.now());
             resp = await fetchWithTimeout(`${GEMINI_BASE}/models/${model}:generateContent`, {
                 method: 'POST',
                 headers: {'content-type': 'application/json', 'x-goog-api-key': key},
@@ -461,9 +512,11 @@ export async function geminiSpeech(text, gender, key, riderId) {
             geminiTts.form = 0;
             continue;
         }
+        if (resp.status === 429) {
+            throw await quotaError(resp);
+        }
         if (!resp.ok) {
-            const e = new Error(resp.status === 429 ? 'daily quota used up (or too many requests)' :
-                resp.status === 401 || resp.status === 403 ? 'key rejected' : `Gemini answered ${resp.status}`);
+            const e = new Error(resp.status === 401 || resp.status === 403 ? 'key rejected' : `Gemini answered ${resp.status}`);
             e.status = resp.status;
             throw e;
         }
@@ -525,8 +578,11 @@ async function speakGemini(text, gender, riderId, done) {
         url = URL.createObjectURL(blob);
     } catch (e) {
         geminiTts.lastError = e.message;
-        geminiTts.pausedUntil = Date.now() + GEMINI_TTS_PAUSE_MS;
-        notice(`Gemini voice: ${e.message}. Computer voices for 5 minutes`);
+        const wait = e.waitMs || GEMINI_TTS_PAUSE_MS;
+        geminiTts.pausedUntil = Date.now() + wait;
+        const mins = Math.round(wait / 60000);
+        notice(`Gemini voice: ${e.message}. Computer voices for ` +
+            (wait < 90000 ? `${Math.round(wait / 1000)} seconds` : mins >= 90 ? `${Math.round(mins / 60)} hours` : `${mins} minutes`));
         speakSystem(text, gender, done);
         return;
     }
@@ -552,7 +608,8 @@ async function speakGemini(text, gender, riderId, done) {
 
 function useGeminiVoice() {
     const s = common.settingsStore.get();
-    return s.ttsEngine === 'gemini' && !!(s.geminiKey || '').trim() && geminiTts.pausedUntil < Date.now();
+    return s.ttsEngine === 'gemini' && !!(s.geminiKey || '').trim() && geminiTts.pausedUntil < Date.now() &&
+        geminiBudgetLeft();
 }
 
 function ttsNext() {
@@ -560,7 +617,12 @@ function ttsNext() {
         return;
     }
     const item = ttsState.queue.shift();
-    const {text, gender, from} = typeof item === 'string' ? {text: item, gender: null} : item;
+    let {text, gender, from} = typeof item === 'string' ? {text: item, gender: null} : item;
+    // The same rider wrote again while waiting: one reading (one request),
+    // no extra wait, only what is already in the queue
+    while (from != null && ttsState.queue[0]?.from === from) {
+        text += '. ' + ttsState.queue.shift().body;
+    }
     ttsState.speaking = true;
     let finished = false;
     const done = () => {
@@ -603,11 +665,12 @@ async function maybeSpeak(chat, text) {
     if (line.length > TTS_MAX_CHARS) {
         line = line.slice(0, TTS_MAX_CHARS) + '…';
     }
+    const body = line;
     if (s.ttsName !== false && chat.firstName) {
         line = `${chat.firstName}: ${line}`;
     }
     const gender = await riderGender(chat.from);
-    ttsState.queue.push({text: line, gender, from: chat.from});
+    ttsState.queue.push({text: line, body, gender, from: chat.from});
     while (ttsState.queue.length > TTS_MAX_QUEUE) {
         ttsState.queue.shift();
     }

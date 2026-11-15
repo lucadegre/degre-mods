@@ -70,7 +70,7 @@ The Zwift chat, translated into your language.
 - Every message translated as it arrives; messages already in your language are left untouched
 - Free Google translator, no setup; or your own Gemini key for a better grasp of Zwift slang
 - Optional read-aloud of the translated messages (your team only, or everyone), with a male or female voice by the rider's gender
-- New (beta): Gemini AI voices. With your Gemini key every rider gets a natural voice of their own, always the same one; if Gemini is busy or the free quota runs out, the computer voices take over
+- New (beta): Gemini AI voices. With your Gemini key every rider gets a natural voice of their own, always the same one. A free key allows only a few requests per minute and per day: fine for a quiet chat, not for a burst of greetings. Near the limit, or if Gemini fails, the computer voices take over until Gemini is available again; messages from the same rider waiting in line are read together. With a paid key a race costs a few cents
 - Messages missed when Sauce stops passing them on (e.g. a second race in a row) are recovered automatically
 - Adjustable text size, follows the newest message automatically
 - Read only: Sauce follows the race in Fan View, so it cannot send messages or see private ones
