@@ -1,5 +1,5 @@
 /**
- * DEGRE Radio v1.5
+ * DEGRE Radio v1.6
  * Native Sauce4Zwift widget for the NowPlay web radio: synced stream (same
  * clock as www.lucadegre.it/nowplay/radio and the Discord bot), stations,
  * thumbs, listener requests. No iframe: it talks to the radio API directly.
@@ -24,6 +24,7 @@
  */
 
 import * as common from '/pages/src/common.mjs';
+import * as bus from './degre-bus.mjs';
 
 const BASE = 'https://www.lucadegre.it';
 const RADIO_API = `${BASE}/nowplay/radio/api.php`;
@@ -545,6 +546,17 @@ function buildBar() {
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('error', () => console.error('[Radio] audio error'));
+    // Silent while the rider speaks to the chat (Chat Translate, degre-bus):
+    // the stream keeps running, so the radio stays in sync with the others
+    let micTimer;
+    bus.listen(msg => {
+        if (msg.type !== 'mic') return;
+        clearTimeout(micTimer);
+        audio.muted = !!msg.on;
+        if (msg.on) {
+            micTimer = setTimeout(() => { audio.muted = false; }, bus.MIC_MAX_MS);
+        }
+    });
 }
 
 // Layout by window shape (the window is the viewport):
