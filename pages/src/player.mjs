@@ -4,6 +4,7 @@
  */
 
 import * as common from '/pages/src/common.mjs';
+import * as bus from './degre-bus.mjs';
 
 // NowPlay base URL
 const NOWPLAY_BASE = 'https://www.lucadegre.it/nowplay';
@@ -507,6 +508,18 @@ function initDOM() {
     state.audio.addEventListener('timeupdate', onTimeUpdate);
     state.audio.addEventListener('error', () => {
         console.error('[Player] Audio error');
+    });
+
+    // Silent while the rider speaks to the chat (Chat Translate, degre-bus):
+    // the track keeps playing, it only comes back on when the mic is off
+    let micTimer;
+    bus.listen(msg => {
+        if (msg.type !== 'mic') return;
+        clearTimeout(micTimer);
+        state.audio.muted = !!msg.on;
+        if (msg.on) {
+            micTimer = setTimeout(() => { state.audio.muted = false; }, bus.MIC_MAX_MS);
+        }
     });
 }
 
