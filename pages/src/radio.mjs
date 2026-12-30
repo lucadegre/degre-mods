@@ -45,6 +45,7 @@ common.settingsStore.setDefault({
     volume: 0.7,
     requesterName: '',
     opacity: 1,
+    songToChat: false,         // write "Listening to: Title - Artist 🎵" in the Zwift chat (needs Sauce's Game Connection)
 });
 
 // Anonymous listener token (hex, 32 chars), same mechanism as the web player
@@ -701,7 +702,92 @@ function updateListeners(counts) {
     el.listeners.title = `${counts.channel} listening on this station · ${counts.total} on the whole radio`;
 }
 
+
+// =====================================================
+// SONG TO THE ZWIFT CHAT
+// Only with Sauce's Game Connection (Sauce writes with the rider's name).
+// Quiet rules shared by the DEGRE widgets that write on their own: radio
+// off / volume 0, last 3 km of an event, 30 s after the rider wrote, while
+// the rider speaks to the chat (degre-bus 'mic'). Never the same song twice.
+const SONG_FINAL_M = 3000;
+const SONG_AFTER_OWN_MS = 30000;
+const songChat = {
+    connected: false, selfId: null, pending: null, lastSentId: null, lastSentText: '',
+    lastOwnAt: 0, micOn: false, remaining: Infinity, eventDist: new Map(),
+};
+
+function songTrackChanged(track) {
+    if (track && track.id !== songChat.lastSentId) {
+        songChat.pending = track;
+    }
+}
+
+async function songEventRemaining(st) {
+    const sg = st.eventSubgroupId || 0;
+    if (!sg) {
+        songChat.remaining = Infinity;
+        return;
+    }
+    if (!songChat.eventDist.has(sg)) {
+        songChat.eventDist.set(sg, 0);
+        try {
+            const sub = await common.rpc.getEventSubgroup(sg);
+            songChat.eventDist.set(sg, sub?.distanceInMeters || sub?.routeDistance || 0);
+        } catch (e) {/* unknown length */}
+    }
+    const total = songChat.eventDist.get(sg);
+    songChat.remaining = total > 0 ? Math.max(0, total - (st.eventDistance || 0)) : Infinity;
+}
+
+async function songTick() {
+    const t = songChat.pending;
+    if (!t || !common.settingsStore.get('songToChat') || !songChat.connected) return;
+    if (!state.isPlaying || audio.paused || audio.muted || audio.volume === 0) return;
+    if (songChat.micOn || songChat.remaining <= SONG_FINAL_M) return;
+    if (Date.now() - songChat.lastOwnAt < SONG_AFTER_OWN_MS) return;
+    // only the song that is really on air now
+    if (!state.currentTrack || state.currentTrack.id !== t.id || !t.title) return;
+    // Zwift's chat drops ♪: plain words, the emoji note at the end (Luca 22/11)
+    // the artist only when it isn't Luca DEGRE himself (Luca 22/11)
+    const ownArtist = /^\s*luca\s*de\s*gre(gorio)?\s*$/i.test(t.artist || '');
+    const text = `Listening to: ${t.title}${t.artist && !ownArtist ? ' - ' + t.artist : ''} \u{1F3B5}`;
+    songChat.pending = null;
+    songChat.lastSentId = t.id;
+    songChat.lastSentText = text;
+    try {
+        await common.rpc.chatMessage(text);
+    } catch (e) {
+        console.warn('[Radio] song to chat failed:', e.message);
+        songChat.lastSentId = null;   // try again at the next tick
+        songChat.pending = t;
+    }
+}
+
+function initSongToChat() {
+    const setConn = st => { songChat.connected = !!st?.connected; };
+    common.subscribe('status', setConn, {source: 'gameConnection', persistent: true});
+    common.rpc.getGameConnectionStatus().then(setConn).catch(() => {});
+    common.rpc.getAthlete('self').then(a => { songChat.selfId = a?.id ?? null; }).catch(() => {});
+    common.subscribe('chat', chat => {
+        if (songChat.selfId != null && chat?.from === songChat.selfId &&
+            chat.message !== songChat.lastSentText) {
+            songChat.lastOwnAt = Date.now();
+        }
+    }, {persistent: true});
+    bus.listen(msg => {
+        if (msg.type === 'mic') {
+            songChat.micOn = !!msg.on;
+            if (msg.on) {
+                songChat.lastOwnAt = Date.now();   // what follows is the rider's own message
+            }
+        }
+    });
+    common.subscribe('athlete/self', ad => { if (ad?.state) songEventRemaining(ad.state); });
+    setInterval(songTick, 5000);
+}
+
 function updateTrackInfo(track) {
+    songTrackChanged(track);
     el.title.textContent = track.title || 'Unknown';
     el.artist.textContent = track.artist || '';
     el.now.title = [track.title, track.artist, track.album].filter(Boolean).join(' · ');
@@ -747,6 +833,7 @@ export async function main() {
         setTimeout(() => { if (!state.isPlaying) play(); }, 2000);
     }
 
+    initSongToChat();
     common.subscribe('athlete/watching', watching => {
         if (!watching?.state) return;
         const eventPosition = watching.state.eventPosition || watching.eventPosition || 0;
@@ -1033,6 +1120,17 @@ export async function panelMain() {
 export async function settingsMain() {
     common.initInteractionListeners();
     await common.initSettingsForm('form#options')();
+    const sc = document.querySelector('#song-conn');
+    if (sc) {
+        // the only warning always in sight: without it the option silently does nothing
+        const show = st => {
+            sc.style.display = !st?.connected && common.settingsStore.get('songToChat') ? '' : 'none';
+        };
+        let last = null;
+        common.subscribe('status', st => show(last = st), {source: 'gameConnection', persistent: true});
+        common.rpc.getGameConnectionStatus().then(st => show(last = st)).catch(() => show(null));
+        common.settingsStore.addEventListener('changed', () => show(last));
+    }
     const select = document.querySelector('select[name="channel"]');
     if (!select) return;
     const channels = await apiChannels();

@@ -63,6 +63,7 @@ NowPlay web radio inside Sauce, in sync with everyone listening on the website a
 - Song requests: pick a track of the station, it plays right after the current one
 - Autoplay when the widget opens or when an event starts
 - Goes quiet by itself while you speak to the chat with Chat Translate
+- New: Song to the chat. Writes "Listening to: Title" in the Zwift chat when the song changes. Off by default; needs Sauce's Game Connection. It stays quiet with the radio off or at zero volume, in the last 3 km of an event, for 30 seconds after you write and while you speak to the chat
 - Royalty-free music by Luca DEGRE, safe for streaming
 
 ### 💬 Chat Translate

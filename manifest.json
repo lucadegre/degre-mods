@@ -40,7 +40,7 @@
             "file": "pages/radio.html",
             "id": "degre-radio",
             "name": "DEGRE Radio",
-            "description": "NowPlay web radio in sync with the website: stations, votes, song requests",
+            "description": "NowPlay web radio in sync with the website: stations, votes, song requests; with Sauce's Game Connection it can write the song on air in the chat",
             "overlay": true,
             "frame": false,
             "default_bounds": {

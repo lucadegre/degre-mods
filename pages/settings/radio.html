@@ -17,7 +17,7 @@
 
     <style>
         .section { padding: 6px 12px; }
-        #settings { overflow: hidden; }
+        #settings { overflow-y: auto; overflow-x: hidden; }
         .section .title {
             font-weight: bold;
             font-size: 0.9em;
@@ -38,6 +38,7 @@
             padding: 6px 8px; background: rgba(255,255,255,0.05); border-radius: 4px;
         }
     </style>
+    <script type="module" src="../src/info-hints.mjs"></script>
 </head>
 <body>
     <div id="titlebar">
@@ -72,6 +73,19 @@
                     <option value="on_event_start">When an event starts</option>
                 </select>
             </label>
+
+            <label title="Writes the song that is playing in the Zwift chat, every time it changes">
+                <key>Song to the chat:</key>
+                <input type="checkbox" name="songToChat"/>
+            </label>
+            <div id="song-conn" class="hint keep" style="display:none;color:#ffb74d;opacity:1">
+                Sauce's Game Connection is off: turn it on in Sauce's main settings (General tab).</div>
+            <div class="hint">Writes "Listening to: Title Writes &#9834; "Title" &#9834; in the Zwift chat when the song changes.#127925;" in the Zwift chat when the song changes (with the artist, when it isn't Luca DEGRE).
+                <b>Works only with Sauce's Game Connection</b> (Sauce main settings, General tab,
+                "Game Connection"): Sauce then takes the place of the Zwift Companion app and writes with
+                your name. It stays quiet while the radio is off or at zero volume, in the last 3 km of an
+                event, for 30 seconds after you write in the chat, and while you speak to the chat.
+                The same song is never sent twice in a row.</div>
 
             <hr/>
             <div class="title">Requests</div>
