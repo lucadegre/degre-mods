@@ -197,3 +197,46 @@ html.hide-original .chunk .original { display: none; }
 }
 #tts-float.off { color: rgb(255 255 255 / 0.6); border-color: rgb(255 255 255 / 0.35); }
 #tts-float:hover { background: #000; }
+
+/* Speak to the chat: status bar at the bottom (listening, countdown, sent) */
+#voice-bar {
+    position: fixed;
+    left: 0.3rem;
+    right: 2.6rem;
+    bottom: 0.3rem;
+    padding: 0.35rem 0.5rem;
+    border-radius: 0.4rem;
+    background: #000e;
+    border: 1px solid #ffb74d;
+    color: #fff;
+    font-size: calc(0.9rem * var(--text-scale));
+    overflow-wrap: anywhere;
+    max-height: 60%;
+    overflow: hidden;
+    display: none;
+    z-index: 10;
+}
+#voice-bar.show {
+    display: block;
+}
+#voice-bar ms {
+    color: #ffb74d;
+    margin-right: 0.3em;
+    vertical-align: middle;
+}
+#voice-bar ms.rec {
+    color: #ff5252;
+    animation: voice-pulse 1s infinite;
+}
+#voice-bar .count {
+    color: #ffb74d;
+    font-weight: bold;
+    margin-right: 0.4em;
+}
+#voice-bar .hint {
+    font-size: 0.75em;
+    opacity: 0.7;
+}
+@keyframes voice-pulse {
+    50% { opacity: 0.3; }
+}

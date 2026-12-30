@@ -4,7 +4,7 @@
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
     <meta name="apple-mobile-web-app-capable" content="yes"/>
-    <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline'; connect-src 'self' https://translate.googleapis.com https://generativelanguage.googleapis.com;"/>
+    <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline'; connect-src 'self' https://translate.googleapis.com https://generativelanguage.googleapis.com https://texttospeech.googleapis.com;"/>
 
     <title>DEGRE Chat Translate - Settings</title>
 
@@ -46,6 +46,7 @@
             padding: 6px 8px; background: rgba(255,255,255,0.05); border-radius: 4px;
         }
     </style>
+    <script type="module" src="../src/info-hints.mjs"></script>
 </head>
 <body>
     <div id="titlebar">
@@ -113,8 +114,27 @@
                 <select name="ttsEngine">
                     <option value="system">This computer</option>
                     <option value="gemini">Gemini AI voices (beta, online, needs your key)</option>
+                    <option value="cloud">Google Cloud voices (online, free monthly characters)</option>
                 </select>
             </label>
+            <label title="Chirp 3 HD: the most natural, 1 million characters a month free. WaveNet: very good, 4 million free.">
+                <key>Google Cloud voices:</key>
+                <select name="cloudVoiceType">
+                    <option value="Chirp3-HD">Chirp 3 HD (most natural, 1M characters/month free)</option>
+                    <option value="Wavenet">WaveNet (4M characters/month free)</option>
+                </select>
+            </label>
+            <label title="A Google Cloud API key with the Text-to-Speech API enabled. Empty = try the Gemini key above.">
+                <key>Google Cloud key:</key>
+                <input type="password" name="cloudKey" autocomplete="off" placeholder="empty = use the Gemini key"/>
+            </label>
+            <div class="hint"><b>Google Cloud voices</b>: every rider gets a voice of their own, always the same,
+                in the language the message is read in. Google gives a fixed number of characters free every
+                month (Chirp 3 HD 1 million, WaveNet 4 million: a few hundred races of chat), no per-minute
+                or per-day quotas. Setup, once: in the Google Cloud console, on the project of your key, enable
+                "Cloud Text-to-Speech API" (the project needs billing on; the free characters are not charged).
+                The Gemini key works if its project has the API enabled and the key isn't limited to Gemini;
+                otherwise create a key in that project and paste it here.</div>
             <label title="Used for men, and for riders whose gender is not known">
                 <key>Voice (men):</key>
                 <select name="ttsVoice"><!-- filled by JS --></select>
@@ -146,6 +166,47 @@
                 fails, the computer voices read until Gemini is available again. With a paid key a race costs a
                 few cents. With
                 Gemini the try button shows how many seconds each sentence takes to arrive.</div>
+
+            <div class="title">Speak to the chat</div>
+
+            <div id="voice-conn" class="test-result"></div>
+            <label title="Press a key, speak in your language, the message goes to the Zwift chat translated">
+                <key>Speak to the chat:</key>
+                <input type="checkbox" name="voiceToChat"/>
+            </label>
+            <label title="Language of the messages you send by voice">
+                <key>Send in:</key>
+                <select name="voiceLang">
+                    <option value="en">English</option>
+                    <option value="it">Italiano</option>
+                    <option value="es">Español</option>
+                    <option value="fr">Français</option>
+                    <option value="de">Deutsch</option>
+                    <option value="nl">Nederlands</option>
+                    <option value="pt">Português</option>
+                    <option value="da">Dansk</option>
+                    <option value="sv">Svenska</option>
+                    <option value="no">Norsk</option>
+                    <option value="pl">Polski</option>
+                    <option value="ja">日本語</option>
+                </select>
+            </label>
+            <label title="Longest message sent. Zwift cuts messages at about 510 characters.">
+                <key>Max length:</key>
+                <input type="number" name="voiceMax" min="40" max="510" step="10"/> characters
+            </label>
+            <div class="hint"><b>Works only with Sauce's Game Connection.</b> Turn it on in Sauce's main
+                settings, General tab, "Game Connection": Sauce then takes the place of the Zwift Companion
+                app and can write in the chat with your name (the Companion app's game mode can't be used
+                at the same time). It also needs your Gemini key (above).<br/>
+                <b>The key:</b> in Sauce's settings, Hotkeys tab, add a key (e.g. PageDown) for the action
+                "Trigger Lap" and tick "Global", so it works while Zwift is in front. Press it and speak:
+                when you stop talking (or press it again) your words are translated and shown at the bottom
+                of the chat for 3 seconds, then sent. Press the key during the 3 seconds to cancel.
+                While you speak the Radio and the read aloud go quiet.<br/>
+                <b>Commands:</b> start with "Gemini, ..." to ask something instead of translating:
+                "Gemini, translate into German: ...", "Gemini, tell a short joke about cyclists".
+                Each message is one request on your Gemini key.</div>
 
             <div class="title">Display</div>
 

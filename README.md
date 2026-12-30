@@ -3,7 +3,7 @@
 Professional widget collection for competitive Zwift racing and streaming.
 
 **Author:** Luca De Gregorio  
-**Version:** 3.8.0  
+**Version:** 3.9.0  
 **License:** MIT
 
 ---
@@ -72,9 +72,12 @@ The Zwift chat, translated into your language.
 - Optional read-aloud of the translated messages (your team only, or everyone), with a male or female voice by the rider's gender
 - Always-visible speaker button in the corner: one click mutes the voice (no Gemini requests while muted), one click turns it back on
 - New (beta): Gemini AI voices. With your Gemini key every rider gets a natural voice of their own, always the same one. A free key allows only a few requests per minute and per day: fine for a quiet chat, not for a burst of greetings. Near the limit, or if Gemini fails, the computer voices take over until Gemini is available again; messages from the same rider waiting in line are read together. With a paid key a race costs a few cents
+- New: Google Cloud voices. Every rider gets a voice of their own, always the same, with a large free allowance every month (Chirp 3 HD 1 million characters, WaveNet 4 million) and no per-minute or per-day limits. Needs a Google Cloud key with the Text-to-Speech API enabled
+- New: Speak to the chat. Press a key, speak in your own language and the message goes to the Zwift chat translated into the language you chose, using the whole length Zwift allows. You have 3 seconds to cancel before it is sent. Say "Gemini, ..." to ask for something else (another language, a short joke). While you speak the read-aloud pauses. Needs Sauce's Game Connection (Sauce's main settings, General tab), a Gemini key and a global Sauce hotkey set to "Trigger Lap"
 - Messages missed when Sauce stops passing them on (e.g. a second race in a row) are recovered automatically
 - Adjustable text size, follows the newest message automatically
-- Read only: Sauce follows the race in Fan View, so it cannot send messages or see private ones
+- Settings explanations behind a small "i" button next to each option
+- Private messages are not shown: Sauce cannot see them
 
 ### 📜 Ticker
 Customizable scrolling text overlay.
@@ -102,7 +105,7 @@ Customizable scrolling text overlay.
 
 - Sauce for Zwift v1.0.0 or later
 - Player and Radio stream from www.lucadegre.it (internet connection required)
-- Chat Translate sends the chat messages to Google Translate (or to Gemini, if you choose it) to translate them
+- Chat Translate sends the chat messages to Google Translate (or to Gemini, if you choose it) to translate them; with Google Cloud voices the text to read goes to Google Cloud Text-to-Speech; with Speak to the chat your recorded voice goes to Gemini
 
 ---
 

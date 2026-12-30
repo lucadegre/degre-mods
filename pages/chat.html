@@ -4,13 +4,13 @@
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
     <meta name="apple-mobile-web-app-capable" content="yes"/>
-    <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://translate.googleapis.com https://generativelanguage.googleapis.com;"/>
+    <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://translate.googleapis.com https://generativelanguage.googleapis.com https://texttospeech.googleapis.com;"/>
 
     <title>DEGRE Chat Translate</title>
 
     <link id="favicon" rel="shortcut icon" href="./images/icon.png"/>
     <link rel="stylesheet" href="/pages/css/common.css"/>
-    <link rel="stylesheet" href="css/chat.css?v=0.1.6"/>
+    <link rel="stylesheet" href="css/chat.css?v=0.1.7"/>
 
     <script type="module">
         import {main} from './src/chat.mjs';
@@ -38,6 +38,9 @@
 
     <!-- read aloud on/off, always visible (Luca 15/11): one click mutes, no requests while muted -->
     <div id="tts-float" class="off"><ms>volume_off</ms></div>
+
+    <!-- speak to the chat: listening / translating / 3 s countdown -->
+    <div id="voice-bar"></div>
 
 </body>
 </html>

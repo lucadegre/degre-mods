@@ -4,7 +4,7 @@
     "description": "Mod collection by Luca DEGRE - Power Bar, Player, Radio, Chat Translate, Finish Well, Attack Radar, Ticker",
     "author": "Luca De Gregorio",
     "website_url": "https://lucadegre.it",
-    "version": "3.8.0",
+    "version": "3.9.0",
     "id": "degre-mods",
     "web_root": "pages",
     "windows": [
@@ -54,7 +54,7 @@
             "file": "pages/chat.html",
             "id": "degre-chat",
             "name": "DEGRE Chat Translate",
-            "description": "Zwift chat (read only) with every message translated into your language and optionally read aloud: free Google translator or your own Gemini key",
+            "description": "Zwift chat with every message translated into your language and optionally read aloud; with Sauce's Game Connection you can also speak to the chat in any language",
             "overlay": true,
             "frame": false,
             "default_bounds": {
