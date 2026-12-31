@@ -1,6 +1,8 @@
 # DEGRE Chat Translate: come attivare tutte le funzioni
 
-La traduzione della chat e la lettura con le voci del computer funzionano subito. Per il resto:
+DEGRE Chat Translate è un widget di Sauce for Zwift che ti mostra la chat di Zwift tradotta nella tua lingua e, se vuoi, te la legge ad alta voce, con una voce diversa per ogni ciclista. In più puoi scrivere in chat parlando nella tua lingua: il messaggio parte già tradotto, senza staccare le mani dal manubrio.
+
+La traduzione e la lettura con le voci del computer funzionano subito. Per il resto:
 
 ## 1. Chiave Gemini (traduzione "intelligente" e dettatura)
 
