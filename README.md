@@ -69,7 +69,7 @@ NowPlay web radio inside Sauce, in sync with everyone listening on the website a
 ### 💬 Chat Translate
 The Zwift chat, translated into your language.
 
-📖 **Setup guide** (keys, Game Connection, Speak to the chat, Song to the chat): [CHAT-TRANSLATE-GUIDE.md](CHAT-TRANSLATE-GUIDE.md)
+📖 **Setup guide** (keys, Game Connection, Speak to the chat, Song to the chat): [CHAT-TRANSLATE-GUIDE.md](CHAT-TRANSLATE-GUIDE.md) · 🇮🇹 [Guida in italiano](GUIDA-CHAT-TRANSLATE-IT.md)
 
 - Every message translated as it arrives; messages already in your language are left untouched
 - Free Google translator, no setup; or your own Gemini key for a better grasp of Zwift slang
